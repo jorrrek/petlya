@@ -80,6 +80,7 @@ export function raccoon() {
     animate(dt, v) {
       time += dt;
       const run = Math.min(1, Math.abs(v) / 4);
+      const before = phase;
       phase += dt * Math.min(18, Math.abs(v) * 2.8);
       body.position.y = .83 + .021 * Math.sin(time * 2.4) + run * .065 * Math.cos(phase * 2);
       head.rotation.x = -.13 + Math.sin(time * 2) * .075 - .12 * run;
@@ -91,6 +92,9 @@ export function raccoon() {
         leg.rotation.x = run * .82 * Math.sin(a);
         leg.position.y = .72 + run * (.1 * Math.max(0, Math.cos(a)) - .18 * Math.sin(a) ** 2);
       }
+      // Opposite pairs touch down half a stride apart.
+      const pair = Math.floor(phase / Math.PI + .5);
+      return pair !== Math.floor(before / Math.PI + .5) ? (pair % 2 ? 1 : .79) : 0;
     },
   };
 }

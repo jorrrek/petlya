@@ -764,8 +764,8 @@ export function createAudio() {
     ease(a.high.gain.gain, 0.07 * wind * a.gustB, 0.9);
     ease(a.high.band.frequency, (550 + 500 * a.gustB) * pitch, 1.2);
     const air = riding ? clamp((speed - 2) / 12) : 0;
-    ease(a.rush.gain.gain, 0.3 * air ** 1.5, 0.35);
-    ease(a.rush.band.frequency, 600 + 900 * air, 0.35);
+    ease(a.rush.gain.gain, 0.15 * air ** 1.5, 0.35);
+    ease(a.rush.band.frequency, 480 + 540 * air, 0.35);
 
     a.event -= dt;
     if (a.event <= 0) {
@@ -882,9 +882,12 @@ export function createAudio() {
     },
 
     // ---- the hero and his horse
-    hoof({ near, pan, hard } = {}) {
-      const h = clamp(hard, 0.5);
-      play('hoof', { near: clamp(near, 1) * (0.75 + 0.25 * h), pan, gain: 0.18 + 0.27 * h, rate: 0.85 + 0.25 * h });
+    hoof({ near, pan, hard, paw, accent = 1 } = {}) {
+      const h = clamp(hard, .5);
+      play(paw ? 'paw' : 'hoof', {
+        near, pan, gain: (paw ? .14 + .09 * h : .17 + .13 * h) * accent,
+        rate: .95 + .065 * h, vary: .05, send: .055,
+      });
     },
     step({ near, pan } = {}) { play('step', { near, pan, gain: 0.2, send: 0.06 }); },
     roll({ near, pan } = {}) { play('roll', { near, pan, gain: 0.4 }); },
