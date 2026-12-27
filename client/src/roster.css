@@ -1,4 +1,4 @@
-.roster-open, .roster button {
+.roster-open, .roster button, .team-invite button {
   pointer-events: auto;
   color: var(--bone);
   background: #101113dc;
@@ -15,7 +15,7 @@
   top: 46%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(530px, 94vw);
+  width: min(350px, 94vw);
   background: linear-gradient(115deg, #201e1bee, #100f0ffc);
   box-shadow: 0 8px 42px #0504039c;
   border: 1px solid #816441;
@@ -28,17 +28,28 @@
 .roster header strong { color: #efc579; }
 .roster header button { margin-left: auto; font-size: 19px; }
 .roster .rows { max-height: 54dvh; overflow-y: auto; touch-action: pan-y; scrollbar-width: thin; }
-.roster .rows > div, .roster .columns {
-  display: grid;
-  grid-template-columns: 1.25fr 1.4fr .75fr .65fr;
-  gap: 6px;
+.roster .rows > div { padding: 8px; border-bottom: 1px solid #71604c62; overflow-wrap: anywhere; }
+.roster footer { display: flex; justify-content: space-between; margin-top: 10px; }
+.team-invite {
+  position: absolute;
+  top: var(--top);
+  left: var(--left);
+  z-index: 5;
+  max-width: min(310px, 92vw);
+  display: flex;
   align-items: center;
-  padding: 9px 4px;
-  border-bottom: 1px solid #71604c62;
+  gap: 5px;
+  background: #11100ff2;
+  padding: 4px;
+  border-left: 2px solid #af8853;
+  font: 16px var(--narrow);
 }
-.roster .columns { color: #a59c8b; font-size: .9em; border-bottom-color: #816441; }
-.roster span { overflow-wrap: anywhere; min-width: 0; }
-.roster span:last-child { text-align: right; }
+.team-invite span { padding: 0 5px; overflow-wrap: anywhere; }
+.team-invite button { touch-action: manipulation; }
+.team-invite.incoming button:first-of-type, .team-invite button:hover { color: #ffdb96; border-color: #bf9157; }
+@media (any-pointer: coarse) {
+  .team-invite { top: calc(var(--top) + 76px); }
+}
 .roster .self { color: #efc579; background: #b9824215; }
 @media (any-pointer: coarse) {
   .roster-open { top: calc(var(--top) + 32px); left: calc(var(--left) + 132px); height: 40px; }

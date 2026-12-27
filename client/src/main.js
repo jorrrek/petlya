@@ -185,6 +185,7 @@ const net = createNet(who, {
   back: (s) => player.back(s),
   gear: (m) => crowd.gear(m.id, m.build),
   other(m) {
+    if (m.t === 'team') return roster.team(m);
     if (m.t === 'chat' || m.t === 'chatSlow') return chat.receive(m);
     if (loot) loot.hear(m); else early.push(m);
   },
@@ -198,7 +199,7 @@ const net = createNet(who, {
   },
 });
 
-const roster = createRoster(document.getElementById('ui'), net, () => player, () => map.isOpen || loot?.bag.isOpen);
+const roster = createRoster(document.getElementById('ui'), net, () => player, () => map.isOpen || loot?.bag.isOpen, map, ui);
 const speechAt = new THREE.Vector3();
 const chat = createChat(document.getElementById('ui'), net, input, () => player && !map.isOpen && !loot.bag.isOpen, (id) => {
   const self = id === net.id, hero = self ? player?.hero : crowd.all.get(id)?.hero;
@@ -269,7 +270,7 @@ function frame(now) {
   audio.update(dt, { night, speed, riding: player.riding, danger: mood(dt, night, speed) });
   const here = placeAt(me.x, me.z);
   if (here !== place) ui.place((place = here));
-  if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: [], graves: [...loot.graves.values()].filter((g) => g.own), known });
+  if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: roster.friends(), graves: [...loot.graves.values()].filter((g) => g.own), known });
   if (input.take('bag')) loot.toggle();
 
   renderer.render(scene, eye.camera);

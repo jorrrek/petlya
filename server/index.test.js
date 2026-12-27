@@ -247,3 +247,55 @@ test('the county is walkable', () => {
   assert.equal(nightness(0.3), 0);
   assert.equal(nightness(0.85), 1);
 });
+
+test('teams require nearby consent, support a third player and clear on leave/disconnect', () => withServer(async () => {
+  const a = join('a'.repeat(20), 'Лис'), b = join('b'.repeat(20), 'Волк'), c = join('c'.repeat(20), 'Сова');
+  const [A, B, C] = await Promise.all([a,b,c].map(x => x.until(m => m.t === 'hello')));
+  const act = (x, action, id) => x.say({ t: 'team', action, id });
+  const state = (x, check) => x.until(m => m.t === 'team' && check(m));
+  act(a, 'invite', B.id);
+  await state(b, m => m.from === A.id);
+  act(c, 'accept', A.id);
+  act(b, 'cancel', A.id);
+  b.say({ t: 'ping', n: 1 });
+  await b.until(m => m.t === 'pong');
+  assert.ok(b.seen.filter(m => m.t === 'team').every(m => !m.allies.length));
+  act(b, 'invite', A.id);
+  await state(a, m => m.from === B.id);
+  act(a, 'accept', B.id);
+  await state(a, m => m.allies.includes(B.id));
+  await state(b, m => m.allies.includes(A.id));
+  await state(c, m => m.grouped.length === 2);
+  assert.ok(c.seen.filter(m => m.t === 'team').every(m => !m.allies.length));
+  act(c, 'invite', A.id);
+  await state(a, m => m.from === C.id);
+  act(a, 'accept', C.id);
+  await Promise.all([a,b,c].map(x => state(x, m => m.allies.length === 2)));
+  act(b, 'leave');
+  await state(a, m => m.allies.length === 1 && m.allies.includes(C.id));
+  await state(b, m => !m.allies.length && m.grouped.includes(C.id));
+  c.ws.close();
+  await a.until(m => m.t === 'leave' && m.id === C.id);
+  assert.deepEqual(a.seen.filter(m => m.t === 'team').at(-1).allies, []);
+  a.ws.close();
+  b.ws.close();
+}));
+
+test('moving away invalidates team invitations and blocks remote invites', () => withServer(async () => {
+  const a = join('a'.repeat(20), 'Лис'), b = join('b'.repeat(20), 'Волк');
+  const A = await a.until(m => m.t === 'hello'), B = await b.until(m => m.t === 'hello');
+  a.say({ t: 'team', action: 'invite', id: B.id });
+  await b.until(m => m.t === 'team' && m.from === A.id);
+  const s = [...B.s];
+  s[0] += 12;
+  b.say({ t: 's', s });
+  b.say({ t: 'team', action: 'accept', id: A.id });
+  b.say({ t: 'team', action: 'invite', id: A.id });
+  b.say({ t: 'ping' });
+  await b.until(m => m.t === 'pong');
+  const last = b.seen.filter(m => m.t === 'team').at(-1);
+  assert.deepEqual(last.busy, []);
+  assert.deepEqual(last.allies, []);
+  a.ws.close();
+  b.ws.close();
+}));

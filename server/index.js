@@ -17,6 +17,7 @@ import { DAY_LENGTH, EDGE, PLACES, clamp } from '../shared/world.js';
 import { fileServer } from './files.js';
 import { Loot } from './loot.js';
 import { Market, scatter } from './market.js';
+import { createTeams } from './teams.js';
 import { Wild } from './wild.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -96,6 +97,7 @@ const broadcast = (msg, except) => {
   const text = JSON.stringify(msg);
   for (const p of players.values()) if (p !== except && p.ws.readyState === 1) p.ws.send(text);
 };
+const teams = createTeams(players, send);
 const card = (p) => ({ id: p.id, name: p.name, body: p.body, build: p.build, mount: p.own.mount });
 const cleanName = (v) => String(v ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Бродяга';
 
@@ -148,7 +150,9 @@ const STATE = 14;
 function leave(p) {
   if (!players.has(p.id)) return;
   loot.leave(p);
+  teams.leave(p);
   players.delete(p.id);
+  teams.sync();
   realm.players.delete(p.id);
   broadcast({ t: 'leave', id: p.id });
   save(p);
@@ -208,6 +212,7 @@ wss.on('connection', (ws, req) => {
       send(ws, { t: 'hello', id: p.id, debug, sandbox, clock, s: p.s, name: p.name, body: p.body, build: p.build, players: [...players.values()].map(card) });
       broadcast({ t: 'enter', ...card(p) }, p);
       loot.greet(p);
+      teams.sync();
       return;
     }
     if (!p || !players.has(p.id) || closing) return;
@@ -225,6 +230,8 @@ wss.on('connection', (ws, req) => {
       p.s = m.s;
       for (const i of [0, 1, 4, 5]) p.s[i] = clamp(p.s[i], -EDGE, EDGE);
       place(p);
+    } else if (m.t === 'team') {
+      teams.act(p, m);
     } else if (m.t === 'chat') {
       if (m.channel !== 'local' && m.channel !== 'global') return;
       if (typeof m.text !== 'string' || m.text.length > CHAT_LIMIT) return;
@@ -293,6 +300,7 @@ setInterval(() => {
   clock = (clock + dt) % DAY_LENGTH;
   last = now;
   if (!players.size) return;
+  teams.tick(Date.now());
   realm.step(dt);
   wild.step(dt, clock);
   const base = { t: 'w', n: Date.now(), c: round(clock), p: [...players.values()].map((p) => [p.id, ...p.s.map(round)]) };

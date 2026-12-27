@@ -366,14 +366,28 @@ function marks(c, state, pixels, cache) {
   c.stroke();
   c.textAlign = 'center';
   c.font = '16px '+serif;
+  // Keep names clear of the player's arrow and of other allies at the same camp.
+  const labels = [], limit = HALF / unit;
   for (const f of friends) {
     const x = f.x/unit, y = f.z/unit;
-    c.strokeStyle = ink;
-    circle(c, x, y, 6);
+    c.fillStyle = '#276252';
     c.strokeStyle = paper;
-    c.fillStyle = ink;
-    c.strokeText(f.name, x, y-11);
-    c.fillText(f.name, x, y-11);
+    circle(c, x, y, 6, true);
+    circle(c, x, y, 6);
+    const half = c.measureText(f.name).width / 2 + 4;
+    const left = clamp(x, -limit + half, limit - half);
+    const direction = y < 0 ? 1 : -1;
+    let lineY = y + direction * 19;
+    while (labels.some(l => Math.abs(l.x - left) < l.half + half && Math.abs(l.y - lineY) < 18) ||
+        (Math.abs(me.x/unit - left) < half + 15 && Math.abs(me.z/unit - lineY) < 26)) {
+      lineY += direction * 19;
+    }
+    labels.push({ x: left, y: lineY, half, name: f.name });
+  }
+  for (const label of labels) {
+    c.fillStyle = '#173c32';
+    c.strokeText(label.name, label.x, label.y + 5);
+    c.fillText(label.name, label.x, label.y + 5);
   }
   c.translate(me.x/unit, me.z/unit);
   c.rotate(-me.face);
