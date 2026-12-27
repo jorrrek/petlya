@@ -16,12 +16,14 @@ import { Realm } from '../shared/realm.js';
 import { DAY_LENGTH, EDGE, PLACES, clamp } from '../shared/world.js';
 import { fileServer } from './files.js';
 import { Loot } from './loot.js';
+import { Market, scatter } from './market.js';
 import { Wild } from './wild.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SAVES = process.env.SAVES ?? path.join(ROOT, 'data', 'players');
-const PORT = Number(process.env.PORT ?? 3000);
-const HOST = process.env.HOST ?? '127.0.0.1';
+const sandbox = process.argv.includes('--sandbox');
+const SAVES = sandbox ? path.join(ROOT, 'data', 'sandbox') : process.env.SAVES ?? path.join(ROOT, 'data', 'players');
+const PORT = Number(process.env.PORT ?? (sandbox ? 3011 : 3000));
+const HOST = sandbox ? '127.0.0.1' : process.env.HOST ?? '127.0.0.1';
 const TICK = 50; // ms between snapshots
 const MAX_PLAYERS = 32;
 const MAX_SPEED = 19; // m/s, a little above a full gallop
@@ -94,7 +96,7 @@ const broadcast = (msg, except) => {
   const text = JSON.stringify(msg);
   for (const p of players.values()) if (p !== except && p.ws.readyState === 1) p.ws.send(text);
 };
-const card = (p) => ({ id: p.id, name: p.name, body: p.body, build: p.build });
+const card = (p) => ({ id: p.id, name: p.name, body: p.body, build: p.build, mount: p.own.mount });
 const cleanName = (v) => String(v ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 16) || 'Бродяга';
 
 // ---------- the wild ----------
@@ -111,6 +113,7 @@ const realm = new Realm({
 });
 const wild = new Wild(realm);
 const loot = new Loot({ players, realm, send: sendLoot, all: broadcast, clock: () => clock, file: path.join(SAVES, 'graves.json') });
+const market = new Market(loot);
 await loot.restore();
 realm.fallen = (f, by) => loot.fallen(f, by);
 
@@ -152,7 +155,12 @@ function leave(p) {
 }
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  // Sandbox tools are available only to the local game served by this process.
+  const debug = sandbox && req.socket.remoteAddress === '127.0.0.1' &&
+    req.headers.host === '127.0.0.1:' + server.address().port && req.headers.origin === 'http://' + req.headers.host;
+  if (sandbox && !debug) return ws.close(4001, 'local only');
+  let nextDebug = 0;
   let nextChat = 0;
   let p = null, budget = 160, token = null;
   const refill = setInterval(() => (budget = Math.min(160, budget + 90)), 1000);
@@ -196,7 +204,7 @@ wss.on('connection', (ws) => {
       p.waking = true; // the first word about where he stands is believed: he may be back after a lost connection
       players.set(p.id, p);
       place(p);
-      send(ws, { t: 'hello', id: p.id, clock, s: p.s, name: p.name, body: p.body, build: p.build, players: [...players.values()].map(card) });
+      send(ws, { t: 'hello', id: p.id, debug, clock, s: p.s, name: p.name, body: p.body, build: p.build, players: [...players.values()].map(card) });
       broadcast({ t: 'enter', ...card(p) }, p);
       loot.greet(p);
       return;
@@ -250,7 +258,19 @@ wss.on('connection', (ws) => {
       const heard = wild.call();
       broadcast({ t: 'do', id: p.id, d: ['knell'], n: Date.now() }, p);
       if (!heard) send(ws, { t: 'note', text: wild.boss ? 'Он уже идёт.' : 'Холм молчит. Он ещё не встал.' });
-    } else if (loot.hear(p, m)) {
+    } else if (debug && m.t === 'debug' && Date.now() >= nextDebug) {
+      nextDebug = Date.now() + 300;
+      if (m.action === 'coins' && loot.drops.size < 180) scatter(loot, loot.at(p), 8, 1.6);
+      if (m.action === 'cache' && loot.drops.size < 180) loot.lay({ goods: { ash: 12, bone: 8, hide: 4, brand: 1 } }, loot.at(p));
+      if (m.action === 'sword' && loot.drops.size < 180) loot.lay({ item: loot.weapon('chest', loot.at(p), 2, 'blade', 3) }, loot.at(p));
+      if (m.action === 'ready') { p.own.grabReady = 0; loot.tell(p); }
+      if (m.action === 'test' && !p.s[8]) {
+        p.paid = 0;
+        Object.assign(p.own, { mount: 'horse', raccoon: false, coins: 0, grabReady: 0 });
+        broadcast({ t: 'mountKind', id: p.id, kind: 'horse' });
+        loot.tell(p, 'Тест покупки сброшен.');
+      }
+    } else if (market.hear(p, m) || loot.hear(p, m)) {
       // finds, graves, the smith, trades
     } else if (m.t === 'ping') send(ws, { t: 'pong', n: Number(m.n) || 0 });
   });
@@ -278,6 +298,7 @@ setInterval(() => {
   const foes = [...realm.foes.values()], told = news, boss = wild.boss?.act !== ACT.dead ? wild.boss : null, b = boss?.mind.news();
   news = [];
   for (const p of players.values()) {
+    market.tick(p, base.n);
     const [x, z] = p.s, near = (o) => Math.hypot(o.x - x, o.z - z) < SIGHT;
     const f = foes.filter(near).map(foeRow), e = told.filter((m) => (m.t === 'bullet' ? near(m) : realm.foes.has(m.f) && near(realm.foes.get(m.f))));
     send(p.ws, { ...base, f, ...(e.length ? { e } : {}), ...(boss && near(boss) ? { b } : {}) });

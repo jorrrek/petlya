@@ -14,7 +14,7 @@ const MOVE_KEYS = {
   KeyA: [-1, 0], ArrowLeft: [-1, 0],
   KeyD: [1, 0], ArrowRight: [1, 0],
 };
-const ACTION_KEYS = { Space: 'roll', KeyQ: 'swap', KeyE: 'skill1', KeyR: 'skill2', KeyF: 'use', KeyH: 'whistle', Digit1: 'heal', KeyI: 'bag', Tab: 'bag' };
+const ACTION_KEYS = { KeyG: 'toss', KeyV: 'switchMount', Space: 'roll', KeyQ: 'swap', KeyE: 'skill1', KeyR: 'skill2', KeyF: 'use', KeyH: 'whistle', Digit1: 'heal', KeyI: 'bag', Tab: 'bag' };
 // Keys pressed on these belong to the page, not to the game.
 const FIELDS = 'input, textarea, select, button, [contenteditable]';
 const TEXT_FIELDS = 'input, textarea, [contenteditable]';
@@ -261,13 +261,21 @@ export function createInput(canvas) {
     attack,
     touch: false,
     releaseAll,
+    get useHeld() {
+      if (keys.has('KeyF')) return true;
+      for (const finger of fingers.values()) if (finger.act === 'use') return true;
+      return false;
+    },
     get run() {
       return keys.has('ShiftLeft') || keys.has('ShiftRight') || (dodgeSince > 0 && performance.now() - dodgeSince > RUN_HOLD_MS);
     },
     take(name) {
       const at = pressed.get(name);
       pressed.delete(name);
-      return at !== undefined && performance.now() - at <= BUFFER_MS;
+      // A slow frame should not eat a whistle or a coin toss. Both are polled every frame.
+      if (name === 'whistle' || name === 'toss') return at !== undefined;
+      const windowMs = name === 'use' || name === 'switchMount' ? 450 : BUFFER_MS;
+      return at !== undefined && performance.now() - at <= windowMs;
     },
     setUse(label) {
       const el = buttons.use;

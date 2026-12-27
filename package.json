@@ -7,6 +7,7 @@
     "dev": "vite build --watch --mode development & node --watch server/index.js",
     "build": "vite build",
     "start": "node server/index.js",
+    "sandbox": "node server/index.js --sandbox",
     "test": "node --test"
   },
   "dependencies": {

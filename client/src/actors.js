@@ -5,6 +5,7 @@ import { HORSE, wrap } from '../../shared/move.js';
 import { BODY_MOVES, JOINED, MOVES, clipTime } from '../../shared/moves.js';
 import { clamp, smooth } from '../../shared/world.js';
 import { half, join } from './clips.js';
+import { raccoon } from './raccoon.js';
 import { noir } from './look.js';
 
 export const HORSE_SCALE = 0.46;
@@ -365,6 +366,7 @@ export class Horse {
   constructor(models) {
     const { root, bones } = body(models.horse.scene, lively());
     root.scale.setScalar(HORSE_SCALE);
+    this.horse = root;
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ';
     this.group.add(root);
@@ -378,7 +380,16 @@ export class Horse {
     this.onHoof = null;
   }
 
-  seat(out) { return this.bones.Torso2.getWorldPosition(out); }
+  select(kind) {
+    if (kind === 'raccoon' && !this.pet) {
+      this.pet = raccoon();
+      this.group.add(this.pet.group);
+    }
+    this.horse.visible = kind !== 'raccoon';
+    if (this.pet) this.pet.group.visible = !this.horse.visible;
+  }
+
+  seat(out) { return this.horse.visible ? this.bones.Torso2.getWorldPosition(out) : this.pet.seat(out); }
 
   update(dt, h, ground) {
     const { base } = this.anim, v = h.v, idle = 1 - smooth(0.15, 1.1, v), gallop = smooth(2.4, 5, v);
@@ -389,7 +400,7 @@ export class Horse {
     const pace = v < HORSE.gallop ? 0.62 + 0.5 * (v / HORSE.gallop) : 1.12 + (v - HORSE.gallop) * 0.045;
     base.Walk.parts[0].setEffectiveTimeScale(Math.max(0.6, v / 1.75));
     base.Gallop.parts[0].setEffectiveTimeScale(pace);
-    this.anim.update(dt, { [this.mood]: idle, Walk: (1 - idle) * (1 - gallop), Gallop: (1 - idle) * gallop });
+    if (this.horse.visible) this.anim.update(dt, { [this.mood]: idle, Walk: (1 - idle) * (1 - gallop), Gallop: (1 - idle) * gallop });
 
     // Stand on the slope, lean into turns, sit back on the haunches in a skid.
     const s = Math.sin(h.face), c = Math.cos(h.face), y = ground(h.x, h.z);
@@ -398,6 +409,10 @@ export class Horse {
     this.group.position.set(h.x, y, h.z);
     this.group.rotation.set(this.pitch, h.face, -h.lean);
 
+    if (!this.horse.visible) {
+      this.pet.animate(dt, v);
+      return;
+    }
     // Four hoof beats per stride.
     const lead = gallop > 0.5 ? base.Gallop : base.Walk, phase = lead.parts[0].time / lead.duration;
     if (v > 0.6) {

@@ -162,7 +162,7 @@ const early = []; // word about things that came before there was anybody to own
 const net = createNet(who, {
   hello(m, again) {
     if (again) return; // back after a lost connection: stay where we are
-    loot = createLoot({ scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
+    loot = createLoot({ mountGame: { horse, input, eye, debug: m.debug, player: () => player }, scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
     player = createPlayer({ knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
     player.enter(m.s);
     for (const o of early.splice(0)) loot.hear(o);
@@ -182,12 +182,21 @@ const net = createNet(who, {
   news(m) { const f = foes.get(m.f); if (f?.track.length) NEWS[m.t]?.(f, m); },
   boss(b) { foes.get(b.id)?.boss?.tell(b); },
   link(state) {
-    if (state !== 'ok') foes.clear();
+    if (state !== 'ok') { foes.clear(); chat.clearSpeech(); }
     ui.status({ ok: null, lost: 'Связь потеряна. Возвращаюсь…', full: 'Округ переполнен.', elsewhere: 'Ты вошёл с другого устройства.', saveError: 'Не удалось загрузить сохранение. Попробуй зайти позже.' }[state]);
   },
 });
 
-const chat = createChat(document.getElementById('ui'), net, input, () => player && !map.isOpen && !loot.bag.isOpen);
+const speechAt = new THREE.Vector3();
+const chat = createChat(document.getElementById('ui'), net, input, () => player && !map.isOpen && !loot.bag.isOpen, (id) => {
+  const self = id === net.id, hero = self ? player?.hero : crowd.all.get(id)?.hero;
+  if (!hero) return null;
+  speechAt.copy(hero.group.position);
+  speechAt.y += self ? 2.2 : 2.65;
+  const at = eye.screen(speechAt);
+  at.seen = at.seen && hero.group.visible;
+  return at;
+});
 
 // ---------- every frame ----------
 
@@ -231,6 +240,8 @@ function frame(now) {
   ui.boss(giant?.boss.awake && !giant.dead && Math.hypot(giant.x - me.x, giant.z - me.z) < 45 ? giant.boss.card() : null);
   bell.update(dt);
   eye.reveal(player.hero.group.position);
+  loot.market.update(dt);
+  chat.update();
 
   if (night > 0.5 !== wasNight) { if (night > 0.5 && wasNight !== null) audio.bell(); wasNight = night > 0.5; }
   feet.set(me.x, me.z, 0, player.riding ? 1.9 : 1.1);
@@ -256,7 +267,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.ta
 function begin() {
   last = performance.now() / 1000;
   renderer.setAnimationLoop(frame);
-  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон   1 перевязка   H конь   F взять, в седло   I сумка   M карта   T рядом   Shift+T всем');
+  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон   1 перевязка   H конь   F взять, в седло   I сумка   M карта   G монета   T рядом   Shift+T всем');
   setTimeout(() => ui.hint(null), 16000);
   if (location.hash === '#dev') window.game = { loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }

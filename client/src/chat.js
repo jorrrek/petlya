@@ -2,9 +2,9 @@ import { CHAT_LIMIT, CHAT_RADIUS } from '../../shared/chat.js';
 import './chat.css';
 
 const channels = { local: 'Рядом', global: 'Всем' };
-const PREVIEW_MS = 7000;
+const SPEECH_MS = 6500;
 
-export function createChat(parent, net, input, canOpen) {
+export function createChat(parent, net, input, canOpen, speaker) {
   const root = document.createElement('section');
   root.className = 'chat';
   root.hidden = true;
@@ -28,6 +28,18 @@ export function createChat(parent, net, input, canOpen) {
   const field = find('input'), note = find('.chat-note'), feed = find('.chat-feed');
   const channelButton = find('.chat-channel');
   const history = { local: [], global: [] }, drafts = { local: '', global: '' };
+  const bubbles = new Map();
+  function speak(m) {
+    bubbles.get(m.id)?.node.remove();
+    const node = document.createElement('div');
+    node.className = 'speech';
+    node.dataset.channel = m.channel;
+    node.textContent = m.text;
+    node.hidden = true;
+    node.setAttribute('aria-hidden', 'true');
+    parent.append(node);
+    bubbles.set(m.id, { node, until: performance.now() + SPEECH_MS });
+  }
   let active = 'local', lastSent = -Infinity;
 
   function open(channel) {
@@ -39,7 +51,7 @@ export function createChat(parent, net, input, canOpen) {
     channelButton.textContent = channels[channel] + ' ▾';
     field.placeholder = channel === 'local' ? `Игрокам в радиусе ${CHAT_RADIUS} м` : 'Всем на сервере';
     field.value = drafts[channel];
-    feed.replaceChildren();
+    feed.hidden = true;
     toggle.hidden = true;
     panel.hidden = false;
     note.textContent = '';
@@ -49,6 +61,7 @@ export function createChat(parent, net, input, canOpen) {
 
   function close() {
     panel.hidden = true;
+    feed.hidden = false;
     toggle.hidden = false;
     field.blur();
   }
@@ -95,7 +108,7 @@ export function createChat(parent, net, input, canOpen) {
   function preview(row) {
     feed.append(row);
     if (feed.childElementCount > 5) feed.firstElementChild.remove();
-    setTimeout(() => row.remove(), PREVIEW_MS);
+    if (row.classList.contains('chat-note')) setTimeout(() => row.remove(), 2200);
   }
 
   function slow() {
@@ -105,6 +118,26 @@ export function createChat(parent, net, input, canOpen) {
 
   return {
     show() { root.hidden = false; },
+    clearSpeech() {
+      for (const { node } of bubbles.values()) node.remove();
+      bubbles.clear();
+    },
+    update() {
+      const now = performance.now();
+      for (const [id, { node, until }] of bubbles) {
+        const at = speaker(id);
+        if (!at || now >= until) {
+          bubbles.delete(id);
+          node.remove();
+          continue;
+        }
+        node.hidden = !at.seen;
+        if (!at.seen) continue;
+        node.style.left = Math.round(at.x) + 'px';
+        node.style.top = Math.round(at.y) + 'px';
+        node.style.opacity = Math.min(1, (until - now) / 400);
+      }
+    },
     receive(m) {
       if (m.t === 'chatSlow') return slow();
       if (!Object.hasOwn(channels, m.channel)) return;
@@ -119,8 +152,9 @@ export function createChat(parent, net, input, canOpen) {
       rows.push(row);
       if (rows.length > 80) rows.shift().remove();
       log.append(row);
-      if (panel.hidden) preview(row.cloneNode(true));
-      else if (atEnd || m.id === net.id) log.scrollTop = log.scrollHeight;
+      preview(row.cloneNode(true));
+      speak(m);
+      if (!panel.hidden && (atEnd || m.id === net.id)) log.scrollTop = log.scrollHeight;
     },
   };
 }
