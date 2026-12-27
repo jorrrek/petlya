@@ -6,6 +6,8 @@ import { CAMPS } from '../../shared/layout.js';
 import { DAY_LENGTH, PLACES, clamp, nightness, placeAt, smooth } from '../../shared/world.js';
 import { Horse } from './actors.js';
 import { Air, Mist, Motes } from './air.js';
+import { createAmbient } from './ambient.js';
+import { createRoster } from './roster.js';
 import { createAudio } from './audio.js';
 import { createAuras } from './auras.js';
 import { buildBell } from './boss.js';
@@ -115,6 +117,7 @@ const foes = new Foes({
   unbar: (id) => ui.dropFoe(id),
 });
 const auras = createAuras({ scene, ground: height, fx, phone }), wonders = createWonders({ fx, auras, audio, height, ear, foes, shake, net: { deed: (...d) => net.deed(...d) } });
+const ambient = createAmbient({ scene, height, motes, phone, audio, camera: eye.camera });
 /** Somebody rang the bell on the hill. */
 const knell = () => { bell.ring(); (audio.knell ?? audio.bell)(ear(bell.group.position.x, bell.group.position.z)); };
 const noose = (id) => (foes.boss?.boss.hung === id ? foes.boss.boss.neck : null);
@@ -168,8 +171,9 @@ let player = null, loot = null;
 const early = []; // word about things that came before there was anybody to own them
 const net = createNet(who, {
   hello(m, again) {
-    if (again) return; // back after a lost connection: stay where we are
-    loot = createLoot({ mountGame: { horse, input, eye, debug: m.debug, player: () => player }, scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
+    roster.join(m.name);
+    if (again && loot) return loot.market.access(m);
+    loot = createLoot({ mountGame: { horse, input, eye, ambient, access: m, player: () => player }, scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
     player = createPlayer({ knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
     player.enter(m.s);
     for (const o of early.splice(0)) loot.hear(o);
@@ -194,6 +198,7 @@ const net = createNet(who, {
   },
 });
 
+const roster = createRoster(document.getElementById('ui'), net, () => player, () => map.isOpen || loot?.bag.isOpen);
 const speechAt = new THREE.Vector3();
 const chat = createChat(document.getElementById('ui'), net, input, () => player && !map.isOpen && !loot.bag.isOpen, (id) => {
   const self = id === net.id, hero = self ? player?.hero : crowd.all.get(id)?.hero;
@@ -249,6 +254,7 @@ function frame(now) {
   eye.reveal(player.hero.group.position);
   loot.market.update(dt);
   chat.update();
+  roster.update();
 
   if (night > 0.5 !== wasNight) { if (night > 0.5 && wasNight !== null) audio.bell(); wasNight = night > 0.5; }
   feet.set(me.x, me.z, 0, player.riding ? 1.9 : 1.1);
@@ -256,6 +262,7 @@ function frame(now) {
   town.setNight(night);
   traces.update(shared.time.value);
   mist.update(dt, eye.focus, air, height);
+  ambient.update(dt, me, night, heat > 0 || map.isOpen || loot.bag.isOpen || player.fighter.hp <= 0);
   motes.update(dt, air, renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(eye.camera.fov / 2))));
   auras.update(dt, shared.time.value, night, me);
   fx.update(dt, night, eye.camera);
@@ -276,5 +283,5 @@ function begin() {
   renderer.setAnimationLoop(frame);
   ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон   1 перевязка   H конь   F взять, в седло   I сумка   M карта   G монета   T рядом   Shift+T всем');
   setTimeout(() => ui.hint(null), 16000);
-  if (location.hash === '#dev') window.game = { loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
+  if (location.hash === '#dev') window.game = { ambient, loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }

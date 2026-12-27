@@ -12,7 +12,7 @@ import { BUILDINGS, EDGE, GRAVES, PLACES, PROPS, collide, height, nightness, pla
 
 const PORT = 3917;
 
-async function withServer(run) {
+async function withServer(run, debug = undefined) {
   const saves = await mkdtemp(path.join(tmpdir(), 'petlya-'));
   let child;
   async function stop() {
@@ -23,7 +23,7 @@ async function withServer(run) {
   }
   async function restart() {
     await stop();
-    child = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT, SAVES: saves }, stdio: ['ignore', 'pipe', 'inherit'] });
+    child = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PUBLIC_DEBUG: debug, PORT, SAVES: saves }, stdio: ['ignore', 'pipe', 'inherit'] });
     await once(child.stdout, 'data');
   }
   try {
@@ -134,7 +134,21 @@ test('an unreadable save is never replaced with starter gear', () => withServer(
   assert.equal(await readFile(save, 'utf8'), '{broken');
 }));
 
-test('normal sessions reject debug commands and persist a purchased mount for other players', () => withServer(async (saves, restart) => {
+test('public playtest enables F8 for every player and drops shared coins', () => withServer(async () => {
+  const a = join('a'.repeat(20), 'Лис'), b = join('b'.repeat(20), 'Ворон');
+  for (const peer of [a, b]) {
+    const hello = await peer.until((m) => m.t === 'hello');
+    assert.equal(hello.debug, true);
+    assert.equal(hello.sandbox, false);
+  }
+  b.say({ t: 'debug', action: 'coins' });
+  const drop = await a.until((m) => m.t === 'drop' && m.coin);
+  await b.until((m) => m.t === 'drop' && m.id === drop.id);
+  a.ws.close();
+  b.ws.close();
+}));
+
+test('PUBLIC_DEBUG=0 rejects debug commands and persists a purchased mount for other players', () => withServer(async (saves, restart) => {
   const token = 'stable'.repeat(4);
   const a = join(token, 'Лис');
   const hello = await a.until((m) => m.t === 'hello');
@@ -175,7 +189,7 @@ test('normal sessions reject debug commands and persist a purchased mount for ot
   assert.equal(info.players.find((p) => p.name === 'Лис').mount, 'raccoon');
   back.ws.close();
   friend.ws.close();
-}));
+}, '0'));
 
 test('local chat stops at 30 m, global reaches everyone, and only the server sets the sender', () => withServer(async () => {
   const a = join('a'.repeat(20), 'Жора'), b = join('b'.repeat(20), 'Друг'), c = join('c'.repeat(20), 'Вдали');

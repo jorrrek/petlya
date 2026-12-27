@@ -156,10 +156,11 @@ function leave(p) {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 wss.on('connection', (ws, req) => {
-  // Sandbox tools are available only to the local game served by this process.
-  const debug = sandbox && req.socket.remoteAddress === '127.0.0.1' &&
+  const local = req.socket.remoteAddress === '127.0.0.1' &&
     req.headers.host === '127.0.0.1:' + server.address().port && req.headers.origin === 'http://' + req.headers.host;
-  if (sandbox && !debug) return ws.close(4001, 'local only');
+  if (sandbox && !local) return ws.close(4001, 'local only');
+  // Temporary public playtest. Keep the local sandbox's origin check independent.
+  const debug = sandbox || (process.env.PUBLIC_DEBUG ?? '1') === '1';
   let nextDebug = 0;
   let nextChat = 0;
   let p = null, budget = 160, token = null;
@@ -204,7 +205,7 @@ wss.on('connection', (ws, req) => {
       p.waking = true; // the first word about where he stands is believed: he may be back after a lost connection
       players.set(p.id, p);
       place(p);
-      send(ws, { t: 'hello', id: p.id, debug, clock, s: p.s, name: p.name, body: p.body, build: p.build, players: [...players.values()].map(card) });
+      send(ws, { t: 'hello', id: p.id, debug, sandbox, clock, s: p.s, name: p.name, body: p.body, build: p.build, players: [...players.values()].map(card) });
       broadcast({ t: 'enter', ...card(p) }, p);
       loot.greet(p);
       return;
