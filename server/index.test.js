@@ -10,7 +10,7 @@ import { DEN, PAY_MS, PRICE_RACCOON } from '../shared/market.js';
 import { STASHES } from '../shared/trails.js';
 import { BUILDINGS, EDGE, GRAVES, PLACES, PROPS, collide, height, nightness, placeAt } from '../shared/world.js';
 
-const PORT = 3917;
+const PORT = Number(process.env.PETLYA_TEST_PORT ?? 3917);
 
 async function withServer(run, debug = undefined) {
   const saves = await mkdtemp(path.join(tmpdir(), 'petlya-'));
