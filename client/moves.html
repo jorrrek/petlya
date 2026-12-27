@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><title>moves</title>
+<style>body{margin:0;background:#555}canvas{display:block}</style><canvas id="v"></canvas>
+<script type="module">
+// Development only: a film strip of a clip from the game's camera. #clip,from,to,frames,weaponLength[,model] separated by ; for rows
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { join } from './src/clips.js';
+import { noir } from './src/look.js';
+const L = new GLTFLoader(), rows = decodeURIComponent(location.hash.slice(1)).split(';').map((r) => r.split(','));
+const moves = Object.fromEntries((await L.loadAsync('/assets/human.glb')).animations.map((a) => [a.name, a]));
+for (const [n, a, b] of [['A', 'Sword_Regular_A', 'Sword_Regular_A_Rec'], ['B', 'Sword_Regular_B', 'Sword_Regular_B_Rec'], ['Hook', 'Melee_Hook', 'Melee_Hook_Rec']]) moves[n] = join(n, moves[a], moves[b]);
+const r = new THREE.WebGLRenderer({ canvas: v, antialias: true, preserveDrawingBuffer: true });
+r.setPixelRatio(1); r.setSize(1280, 720); r.autoClear = false; r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true;
+for (const [i, [clip, from, to, n, len, model = 'hero_m']] of rows.entries()) {
+  const g = await L.loadAsync(`/assets/${model}.glb`), s = new THREE.Scene(), bones = {}, H = 720 / rows.length, W = 1280 / n;
+  s.background = new THREE.Color(0x77736c); s.add(new THREE.HemisphereLight(0xffffff, 0x555044, 3));
+  const sun = new THREE.DirectionalLight(0xffffff, 3); sun.position.set(-4, 6, 3); sun.castShadow = true; s.add(sun);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x6b655a })); floor.receiveShadow = true; s.add(floor, new THREE.GridHelper(4, 4, 0x222222, 0x444444));
+  g.scene.traverse((o) => { bones[o.name] = o; if (o.isMesh) { o.geometry.computeVertexNormals(); o.material = noir({ color: new THREE.Color(2.4, 2.4, 2.4) }); o.castShadow = true; o.frustumCulled = false; } });
+  s.add(g.scene); g.scene.updateMatrixWorld(true);
+  if (+len) {
+    const hand = bones.hand_r, at = (k) => hand.worldToLocal(bones[k + '_01_r'].getWorldPosition(new THREE.Vector3())), dir = at('index').sub(at('pinky')).normalize();
+    const stick = new THREE.Mesh(new THREE.BoxGeometry(0.05, +len, 0.09).translate(0, len / 2 - 0.1, 0), new THREE.MeshBasicMaterial({ color: 0xffb070 }));
+    stick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); stick.position.copy(at('middle').multiplyScalar(0.85)); hand.add(stick);
+  }
+  const cam = new THREE.PerspectiveCamera(24, W / H, 0.1, 60); cam.position.set(0, 7.4, 6.6); cam.lookAt(0, 0.8, 0);
+  const mixer = new THREE.AnimationMixer(g.scene); mixer.clipAction(moves[clip]).play();
+  for (let k = 0; k < n; k++) {
+    mixer.setTime(+from + (to - from) * (k / (n - 1)));
+    r.setViewport(k * W, 720 - (i + 1) * H, W, H); r.setScissor(k * W, 720 - (i + 1) * H, W, H); r.setScissorTest(true); r.clear(); r.render(s, cam);
+  }
+}
+document.title = 'ready';
+</script>

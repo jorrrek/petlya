@@ -1,0 +1,255 @@
+// Puts the game together: the picture, the world, the body, the wire, and one loop that drives them all.
+import * as THREE from 'three';
+import { ACT, FOES } from '../../shared/foes.js';
+import { HORSE } from '../../shared/move.js';
+import { CAMPS } from '../../shared/layout.js';
+import { DAY_LENGTH, PLACES, clamp, nightness, placeAt, smooth } from '../../shared/world.js';
+import { Horse } from './actors.js';
+import { Air, Mist, Motes } from './air.js';
+import { createAudio } from './audio.js';
+import { createAuras } from './auras.js';
+import { buildBell } from './boss.js';
+import { createCamera } from './camera.js';
+import { createCrowd } from './crowd.js';
+import { Foes } from './foes.js';
+import { createFx } from './fx.js';
+import { createInput } from './input.js';
+import { Surface, buildGrass, buildGround, buildProps } from './land.js';
+import { loadKit } from './load.js';
+import { shared } from './look.js';
+import { createLoot } from './loot.js';
+import { createMap } from './map.js';
+import { createNet } from './net.js';
+import { createPlayer } from './player.js';
+import { buildTown } from './town.js';
+import { buildTraces } from './traces.js';
+import { createUI } from './ui.js';
+import { createWonders } from './wonders.js';
+
+const phone = matchMedia('(pointer: coarse)').matches;
+const canvas = document.getElementById('view');
+const ui = createUI(), audio = createAudio(), input = createInput(canvas), map = createMap(document.getElementById('ui'));
+input.show({ combat: true });
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene();
+
+const remember = JSON.parse(localStorage.getItem('petlya-who') ?? '{}');
+const ready = ui.start({ name: remember.name ?? '', body: remember.body ?? 'm' }).then((who) => {
+  audio.unlock();
+  localStorage.setItem('petlya-who', JSON.stringify(who));
+  return who;
+});
+const kit = await loadKit({ phone, report: (p) => ui.loading(p * 0.95) });
+
+// ---------- the world ----------
+
+const surface = new Surface(phone ? 20 : 28), height = surface.at, eye = createCamera(renderer, height);
+const feet = new THREE.Vector4(0, 0, 0, 1.3);
+const town = buildTown({ planks: kit.planks }), traces = buildTraces({ planks: kit.planks, ground: height, phone });
+const air = new Air(scene, { shadows: phone ? 1024 : 2048, lights: phone ? 2 : 4 });
+const fx = createFx(scene, { ground: height, phone });
+const fires = [...town.fires, ...CAMPS.map((c) => ({ x: c.x, y: height(c.x, c.z) + 0.15, z: c.z }))];
+fires.forEach((f) => fx.flame(f));
+air.lamps = [...town.lamps, ...fires.map((f) => ({ x: f.x, y: f.y + 0.9, z: f.z, fire: true }))];
+const mist = new Mist(phone ? 14 : 30), motes = new Motes(phone ? 260 : 600);
+scene.add(buildGround(kit, surface), buildGrass(phone ? 20000 : 60000, feet, surface), buildProps(kit.props), town.group, traces.group, mist.mesh, motes.points);
+const DUST = new THREE.Color(0x8d8375);
+const bell = buildBell(height);
+scene.add(bell.group);
+
+// ---------- picture size, lowered on its own if the device cannot keep up ----------
+
+let quality = 1, slow = 0;
+function resize() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.6 : 2) * quality);
+  renderer.setSize(innerWidth, innerHeight, false);
+  eye.camera.aspect = innerWidth / innerHeight;
+  eye.camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+function watchSpeed(dt) {
+  if (dt > 0.25) return; // a hidden tab, not a slow one
+  slow = clamp(slow + (dt > 1 / 42 ? dt : -dt * 0.7), 0, 3);
+  if (slow >= 2.5 && quality > 0.6) { quality -= 0.13; slow = 0; resize(); }
+}
+
+ui.loading(1);
+const who = await ready;
+
+// ---------- everybody in it ----------
+
+/** How loud something is over there, and on which side. */
+const ear = (x, z) => ({ near: 1 - smooth(5, 55, Math.hypot(x - player.me.x, z - player.me.z)), pan: clamp((x - player.me.x) / 14, -0.9, 0.9) });
+const shake = (x, z, power) => eye.shake(power * (1 - smooth(4, 22, Math.hypot(x - player.me.x, z - player.me.z))));
+const hoof = (own) => (h) => {
+  const at = own ? { near: 1 } : ear(h.x, h.z), hard = Math.min(1, h.v / HORSE.gallop);
+  if (at.near <= 0.02) return;
+  audio.hoof({ ...at, hard });
+  if (h.v > 3) motes.dust(h.x, height(h.x, h.z), h.z, -Math.sin(h.face) * h.v * 0.12, -Math.cos(h.face) * h.v * 0.12, hard, DUST);
+};
+
+const foes = new Foes({
+  scene, kit, ground: height, fx, audio, ear, shake, phone,
+  dust: (x, z, power) => motes.dust(x, height(x, z), z, 0, 0, power, DUST),
+  /** Where somebody's feet are, for the rope. */
+  body(id) { return (id === net.id ? player?.hero : crowd.all.get(id)?.hero)?.group.position; },
+  bar(id, point, hp, seen) {
+    const at = eye.screen(point);
+    ui.foe(id, { x: at.x, y: at.y, hp, w: 26 + FOES[foes.get(id).kind].r * 44, visible: seen && at.seen });
+  },
+  unbar: (id) => ui.dropFoe(id),
+});
+const auras = createAuras({ scene, ground: height, fx, phone }), wonders = createWonders({ fx, auras, audio, height, ear, foes, shake, net: { deed: (...d) => net.deed(...d) } });
+/** Somebody rang the bell on the hill. */
+const knell = () => { bell.ring(); (audio.knell ?? audio.bell)(ear(bell.group.position.x, bell.group.position.z)); };
+const noose = (id) => (foes.boss?.boss.hung === id ? foes.boss.boss.neck : null);
+const crowd = createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audio, ui, eye, ear, hoof, height });
+const horse = new Horse(kit);
+horse.onHoof = hoof(true);
+
+/** What the server says has just happened to enemies. */
+const NEWS = {
+  boss(f, m) { f.boss?.hear(m); },
+  rope(f, m) { f.boss?.hear(m); },
+  foe(f, m) {
+    if (f.boss) return;
+    if (m.e === 'wake') audio.foe(f.kind, 'wake', { ...ear(f.x, f.z), variant: f.seed });
+  },
+  bullet(f, m) {
+    const from = f.body.tip('gun', f.body.tipAt, new THREE.Vector3()), tx = m.x + m.dx * m.far, tz = m.z + m.dz * m.far, y = height(m.x, m.z) + 1.3;
+    fx.muzzle({ x: from.x, y: from.y, z: from.z, dx: m.dx, dz: m.dz, size: 1, element: 'plain' });
+    const stop = fx.tracer({ x: m.x, y, z: m.z, tx, ty: height(tx, tz) + 1.2, tz, width: 1.7, element: 'fire', speed: m.v });
+    audio.shot({ type: 'revolver', ...ear(m.x, m.z) });
+    f.body.play('Pistol_Shoot', 0.02, 0.4, 0.3, { fade: 0.02, out: 0.1, legs: 0 });
+    player.danger.shoot({ ...m, stop });
+  },
+  hurt(f, m) {
+    const mine = m.by === net.id, spot = f.boss?.point(m.part, new THREE.Vector3()), at = spot ? { x: spot.x, y: spot.y, z: spot.z } : { x: f.x, y: height(f.x, f.z) + f.k.h * 0.6, z: f.z };
+    f.told = { hp: m.hp, until: net.shown + 0.4 };
+    if (!mine) {
+      fx.blood({ ...at, dx: m.dx, dz: m.dz, power: m.heavy ? 1 : 0.6 });
+      f.body.shove(m.dx, m.dz, m.heavy ? 6 : 3);
+      audio.hit({ type: 'sabre', heavy: m.heavy ? 1 : 0, on: foes.sound(f.kind), ...ear(f.x, f.z) });
+    }
+    if (m.r) {
+      fx.burst(m.r, { ...at, r: 1 + 0.45 * m.n });
+      audio.reaction(m.r, ear(f.x, f.z));
+      shake(f.x, f.z, 0.15 + 0.12 * m.n);
+      if (mine && m.heal) player.heal(m.heal);
+    }
+    if (m.pin) fx.slam({ x: f.x, z: f.z, power: 0.4 });
+    if (m.broke && mine) eye.punch(0.5);
+  },
+  dead(f, m) {
+    f.dead = true;
+    f.body.shove(m.dx, m.dz, 9);
+    fx.blood({ x: f.x, y: height(f.x, f.z) + f.k.h * 0.6, z: f.z, dx: m.dx, dz: m.dz, power: 1.6 });
+    audio.hit({ type: 'axe', heavy: 0.6, on: foes.sound(f.kind), kill: true, wet: f.kind !== 'dead', ...ear(f.x, f.z) });
+    if (m.by === net.id) { eye.kick(m.dx, m.dz, 0.12); player.killed({ x: f.x, z: f.z, hand: m.h, heavy: m.v }); }
+  },
+};
+
+let player = null, loot = null;
+const early = []; // word about things that came before there was anybody to own them
+const net = createNet(who, {
+  hello(m, again) {
+    if (again) return; // back after a lost connection: stay where we are
+    loot = createLoot({ scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
+    player = createPlayer({ knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
+    player.enter(m.s);
+    for (const o of early.splice(0)) loot.hear(o);
+    begin();
+  },
+  enter: (p) => crowd.enter(p),
+  leave: (id) => crowd.leave(id),
+  back: (s) => player.back(s),
+  gear: (m) => crowd.gear(m.id, m.build),
+  other(m) { if (loot) loot.hear(m); else early.push(m); },
+  deed: (id, d) => crowd.deed(id, d),
+  foes: (rows, at) => foes.tell(rows, at),
+  news(m) { const f = foes.get(m.f); if (f?.track.length) NEWS[m.t]?.(f, m); },
+  boss(b) { foes.get(b.id)?.boss?.tell(b); },
+  link(state) {
+    if (state !== 'ok') foes.clear();
+    ui.status({ ok: null, lost: 'Связь потеряна. Возвращаюсь…', full: 'Округ переполнен.', elsewhere: 'Ты вошёл с другого устройства.' }[state]);
+  },
+});
+
+// ---------- every frame ----------
+
+let last = 0, place = '', wasNight = null, heat = 0;
+
+/** What the music should know: whether there is a fight, how bad it is, or only the feeling of being watched. */
+function mood(dt, night, speed) {
+  const { me, fighter: f, riding } = player;
+  let hunted = 0, watched = 0, giant = null;
+  for (const o of foes.all.values()) {
+    if (o.act === ACT.dead || o.hidden || o.dead) continue;
+    const d = Math.hypot(o.x - me.x, o.z - me.z);
+    if (o.boss?.awake) { if (d < 45) giant = o; } else if (o.awake && d < 24) hunted += o.kind === 'brute' ? 3 : 1;
+    else if (d < 34) watched++;
+  }
+  if (giant && f.act !== 'down') { heat = 5; audio.score({ state: 'boss', phase: giant.boss.phase, tension: 1 - giant.hp, night }); return 1; }
+  heat = hunted ? 5 : Math.max(0, heat - dt); // the fight rings on for a moment after the last one falls
+  const tension = clamp(hunted * 0.16 + (100 - f.hp) / 160, 0, 1), inTown = Math.hypot(me.x - PLACES.town.x, me.z - PLACES.town.z) < 45;
+  const state = f.act === 'down' ? 'dead' : heat > 0 ? 'fight' : inTown ? 'town' : riding && speed > 6 && !watched ? 'ride' : 'lurk';
+  audio.score({ state, tension: heat > 0 ? tension : clamp(watched * 0.2 + night * 0.25, 0, 0.8), night });
+  return heat > 0 ? tension : 0;
+}
+
+function frame(now) {
+  const raw = Math.max(0, now / 1000 - last), dt = Math.min(raw, 0.05), { me } = player;
+  last = now / 1000;
+  shared.time.value += dt;
+  watchSpeed(raw);
+
+  const night = nightness((net.clock / DAY_LENGTH) % 1), speed = Math.hypot(me.vx, me.vz);
+  player.night = night;
+  net.tick(dt, player.state);
+  const rest = !player.riding && town.fires.some((f) => Math.hypot(f.x - me.x, f.z - me.z) < 6);
+  player.update(dt, rest);
+  crowd.update(dt, net, me);
+  loot.update(dt, shared.time.value, night, me);
+  wonders.update(dt);
+  fx.marks(foes.update(dt, net.shown, me));
+  const giant = foes.boss && !foes.boss.hidden && foes.boss.track.length && foes.boss.sunk < 4 ? foes.boss : null;
+  eye.update(dt, me, player.riding, player.look(), giant?.boss.awake || giant?.dead ? giant : null);
+  ui.boss(giant?.boss.awake && !giant.dead && Math.hypot(giant.x - me.x, giant.z - me.z) < 45 ? giant.boss.card() : null);
+  bell.update(dt);
+  eye.reveal(player.hero.group.position);
+
+  if (night > 0.5 !== wasNight) { if (night > 0.5 && wasNight !== null) audio.bell(); wasNight = night > 0.5; }
+  feet.set(me.x, me.z, 0, player.riding ? 1.9 : 1.1);
+  air.update(dt, player.hero.group.position, night);
+  town.setNight(night);
+  traces.update(shared.time.value);
+  mist.update(dt, eye.focus, air, height);
+  motes.update(dt, air, renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(eye.camera.fov / 2))));
+  auras.update(dt, shared.time.value, night, me);
+  fx.update(dt, night, eye.camera);
+  audio.update(dt, { night, speed, riding: player.riding, danger: mood(dt, night, speed) });
+  const here = placeAt(me.x, me.z);
+  if (here !== place) ui.place((place = here));
+  if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: [], graves: [...loot.graves.values()].filter((g) => g.own), known });
+  if (input.take('bag')) loot.toggle();
+
+  renderer.render(scene, eye.camera);
+}
+
+const known = new Set(JSON.parse(localStorage.getItem('petlya-known') ?? '[]'));
+addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.target.closest?.('input')) map.toggle(); });
+
+function begin() {
+  last = performance.now() / 1000;
+  renderer.setAnimationLoop(frame);
+  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон   1 перевязка   H конь   F взять, в седло   I сумка   M карта');
+  setTimeout(() => ui.hint(null), 16000);
+  if (location.hash === '#dev') window.game = { loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
+}

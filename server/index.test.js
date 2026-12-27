@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import WebSocket from 'ws';
+import { BUILDINGS, EDGE, GRAVES, PLACES, PROPS, collide, height, nightness, placeAt } from '../shared/world.js';
+
+const PORT = 3917;
+
+async function withServer(run) {
+  const saves = await mkdtemp(path.join(tmpdir(), 'petlya-'));
+  const child = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT, SAVES: saves }, stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await new Promise((ok) => child.stdout.once('data', ok));
+    await run(saves, child);
+  } finally {
+    // The server saves everyone on its way out, so wait for it before cleaning up.
+    const gone = new Promise((ok) => child.once('exit', ok));
+    child.kill();
+    await gone;
+    await rm(saves, { recursive: true, force: true });
+  }
+}
+
+function join(token, name) {
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`), seen = [], waiting = [];
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    seen.push(m);
+    for (const w of [...waiting]) if (w.want(m)) { waiting.splice(waiting.indexOf(w), 1); w.ok(m); }
+  });
+  ws.on('open', () => ws.send(JSON.stringify({ t: 'join', token, name })));
+  const until = (want) => new Promise((ok, no) => {
+    const old = seen.find(want);
+    if (old) return ok(old);
+    waiting.push({ want, ok });
+    setTimeout(() => no(new Error('timed out')), 3000).unref();
+  });
+  return { ws, seen, until, say: (m) => ws.send(JSON.stringify(m)) };
+}
+
+test('two players see each other, move, and cannot teleport', () => withServer(async (saves) => {
+  const a = join('a'.repeat(20), 'Жора'), b = join('b'.repeat(20), '<b>Друг</b>');
+  const ha = await a.until((m) => m.t === 'hello'), hb = await b.until((m) => m.t === 'hello');
+  assert.equal(ha.name, 'Жора');
+  assert.equal(hb.name, 'bДругb', 'markup is stripped from names');
+
+  const near = [...ha.s];
+  near[0] += 1;
+  a.say({ t: 's', s: near });
+  await b.until((m) => m.t === 'w' && m.p.some((p) => p[0] === ha.id && Math.abs(p[1] - near[0]) < 0.02));
+
+  const far = [...near];
+  far[0] += 200;
+  a.say({ t: 's', s: far });
+  const back = await a.until((m) => m.t === 'back');
+  assert.ok(Math.abs(back.s[0] - near[0]) < 0.02);
+
+  a.say({ t: 'do', d: ['whistle'] });
+  assert.deepEqual((({ id, d }) => ({ id, d }))(await b.until((m) => m.t === 'do')), { id: ha.id, d: ['whistle'] });
+
+  b.ws.send('not json');
+  a.ws.close();
+  await b.until((m) => m.t === 'leave' && m.id === ha.id);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal((await readdir(saves)).length, 1, 'the character is saved on exit');
+  b.ws.close();
+}));
+
+test('files outside the build are not served', () => withServer(async () => {
+  for (const url of ['/../package.json', '/%2e%2e/package.json', '/..%2fserver%2findex.js']) {
+    const res = await fetch(`http://127.0.0.1:${PORT}${url}`);
+    assert.ok([403, 404].includes(res.status), `${url} -> ${res.status}`);
+  }
+}));
+
+test('the county is walkable', () => {
+  assert.ok(PROPS.length > 500 && GRAVES.length > 25);
+  for (const p of Object.values(PLACES)) {
+    const at = { x: p.x, z: p.z };
+    collide(at, 0.4);
+    assert.ok(Math.hypot(at.x - p.x, at.z - p.z) < 3, `${p.name} is blocked`);
+  }
+  for (const b of BUILDINGS) {
+    const at = { x: b.x + 0.5, z: b.z + 0.5 };
+    collide(at, 0.4);
+    assert.ok(Math.hypot(at.x - b.x, at.z - b.z) >= Math.min(b.w, b.d) / 2, `${b.id} can be walked through`);
+  }
+  // No step of a metre may be a wall, except at the rim.
+  for (let x = -EDGE + 20; x < EDGE - 20; x += 7) {
+    for (let z = -EDGE + 20; z < EDGE - 20; z += 7) assert.ok(Math.abs(height(x + 1, z) - height(x, z)) < 0.9, `cliff at ${x},${z}`);
+  }
+  assert.equal(placeAt(0, -250), 'Проклятые земли');
+  assert.equal(nightness(0.3), 0);
+  assert.equal(nightness(0.85), 1);
+});
