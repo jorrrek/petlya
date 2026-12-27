@@ -19,6 +19,7 @@ import { loadKit } from './load.js';
 import { shared } from './look.js';
 import { createLoot } from './loot.js';
 import { createMap } from './map.js';
+import { createChat } from './chat.js';
 import { createNet } from './net.js';
 import { createPlayer } from './player.js';
 import { buildTown } from './town.js';
@@ -165,13 +166,17 @@ const net = createNet(who, {
     player = createPlayer({ knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
     player.enter(m.s);
     for (const o of early.splice(0)) loot.hear(o);
+    chat.show();
     begin();
   },
   enter: (p) => crowd.enter(p),
   leave: (id) => crowd.leave(id),
   back: (s) => player.back(s),
   gear: (m) => crowd.gear(m.id, m.build),
-  other(m) { if (loot) loot.hear(m); else early.push(m); },
+  other(m) {
+    if (m.t === 'chat' || m.t === 'chatSlow') return chat.receive(m);
+    if (loot) loot.hear(m); else early.push(m);
+  },
   deed: (id, d) => crowd.deed(id, d),
   foes: (rows, at) => foes.tell(rows, at),
   news(m) { const f = foes.get(m.f); if (f?.track.length) NEWS[m.t]?.(f, m); },
@@ -181,6 +186,8 @@ const net = createNet(who, {
     ui.status({ ok: null, lost: 'Связь потеряна. Возвращаюсь…', full: 'Округ переполнен.', elsewhere: 'Ты вошёл с другого устройства.' }[state]);
   },
 });
+
+const chat = createChat(document.getElementById('ui'), net, input, () => player && !map.isOpen && !loot.bag.isOpen);
 
 // ---------- every frame ----------
 
@@ -249,7 +256,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.ta
 function begin() {
   last = performance.now() / 1000;
   renderer.setAnimationLoop(frame);
-  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон   1 перевязка   H конь   F взять, в седло   I сумка   M карта');
+  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон   1 перевязка   H конь   F взять, в седло   I сумка   M карта   Enter чат');
   setTimeout(() => ui.hint(null), 16000);
   if (location.hash === '#dev') window.game = { loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }

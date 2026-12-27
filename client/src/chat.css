@@ -1,0 +1,44 @@
+.chat {
+  position: absolute;
+  z-index: 4;
+  left: var(--left);
+  bottom: calc(var(--bottom) + 52px);
+  pointer-events: auto;
+  font: 17px/1.3 var(--narrow);
+}
+.chat button {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--iron);
+  background: rgb(12 13 15 / 0.85);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.chat button:hover, .chat .unread { border-color: var(--bone); color: #fff1d2; }
+.chat-panel {
+  width: min(370px, 100vw - var(--left) - var(--right));
+  border: 1px solid var(--iron);
+  background: rgb(12 13 15 / 0.94);
+  box-shadow: 0 8px 26px #0006;
+}
+.chat header, .chat form { display: flex; flex-direction: row; gap: 0; width: 100%; }
+.chat header button { flex: 1; padding: 0 4px; background: transparent; border: 0; border-bottom: 2px solid #34332f; }
+.chat header button[aria-pressed=true] { border-color: #b2493b; color: #fff1d2; background: var(--soot); }
+.chat header .chat-close { flex: 0 0 40px; font-size: 24px; }
+.chat-log { height: min(190px, 30dvh); padding: 10px 12px; overflow-y: auto; overflow-wrap: anywhere; touch-action: pan-y; }
+.chat-log:empty::before { content: 'Пока нет сообщений'; color: var(--worn); }
+.chat-log div + div { margin-top: 5px; }
+.chat-log b { color: #e3c18d; }
+.chat-note:not(:empty) { padding: 4px 12px; color: #eea89b; }
+.chat input { min-width: 0; flex: 1; padding: 8px; background: var(--soot); border: 1px solid var(--iron); user-select: text; }
+.chat button[type=submit] { background: var(--blood); color: #fff1d2; }
+@media (max-height: 420px) {
+  .chat { bottom: var(--bottom); }
+}
+/* Set the position before the first tap, even if the player joined with a mouse. */
+@media (any-pointer: coarse) {
+  .chat { bottom: auto; top: calc(var(--top) + 68px); }
+}
+@media (any-pointer: coarse) and (max-height: 420px) {
+  .chat:has(.chat-open[hidden]) { top: var(--top); }
+}

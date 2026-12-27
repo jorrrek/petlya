@@ -260,6 +260,7 @@ export function createInput(canvas) {
     aim,
     attack,
     touch: false,
+    releaseAll,
     get run() {
       return keys.has('ShiftLeft') || keys.has('ShiftRight') || (dodgeSince > 0 && performance.now() - dodgeSince > RUN_HOLD_MS);
     },

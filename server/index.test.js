@@ -69,6 +69,35 @@ test('two players see each other, move, and cannot teleport', () => withServer(a
   b.ws.close();
 }));
 
+test('local chat stops at 30 m, global reaches everyone, and only the server sets the sender', () => withServer(async () => {
+  const a = join('a'.repeat(20), 'Жора'), b = join('b'.repeat(20), 'Друг'), c = join('c'.repeat(20), 'Вдали');
+  const [ha, hb, hc] = await Promise.all([a, b, c].map((p) => p.until((m) => m.t === 'hello')));
+  // Each player's first position after joining is accepted by the server.
+  hb.s[0] += 30;
+  hc.s[1] += 31;
+  b.say({ t: 's', s: hb.s });
+  c.say({ t: 's', s: hc.s });
+  await a.until((m) => m.t === 'w' && m.p.some(([id, x]) => id === hb.id && x === hb.s[0])
+    && m.p.some(([id, , z]) => id === hc.id && z === hc.s[1]));
+
+  const local = { t: 'chat', channel: 'local' };
+  for (const text of [null, 42, '  ', 'a'.repeat(201)]) a.say({ ...local, text });
+  a.say({ t: 'chat', channel: 'other', text: 'нет' });
+  a.say({ ...local, id: hc.id, name: 'Подмена', text: ' Привет!\n Как дела? ' });
+  const expected = { ...local, id: ha.id, name: ha.name, text: 'Привет! Как дела?' };
+  for (const p of [a, b]) assert.deepEqual(await p.until((m) => m.t === 'chat'), expected);
+  a.say({ t: 'chat', channel: 'global', text: 'повтор' });
+  await a.until((m) => m.t === 'chatSlow');
+
+  c.say({ t: 'chat', channel: 'global', text: 'Всем привет' });
+  for (const p of [a, b, c]) {
+    const msg = await p.until((m) => m.t === 'chat' && m.channel === 'global');
+    assert.equal(msg.text, 'Всем привет');
+    assert.equal(p.seen.filter((m) => m.t === 'chat').length, p === c ? 1 : 2);
+    p.ws.close();
+  }
+}));
+
 test('files outside the build are not served', () => withServer(async () => {
   for (const url of ['/../package.json', '/%2e%2e/package.json', '/..%2fserver%2findex.js']) {
     const res = await fetch(`http://127.0.0.1:${PORT}${url}`);
