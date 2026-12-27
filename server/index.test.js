@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { once } from 'node:events';
+import { DEN, PAY_MS, PRICE_RACCOON } from '../shared/market.js';
 import { STASHES } from '../shared/trails.js';
 import { BUILDINGS, EDGE, GRAVES, PLACES, PROPS, collide, height, nightness, placeAt } from '../shared/world.js';
 
@@ -131,6 +132,49 @@ test('an unreadable save is never replaced with starter gear', () => withServer(
   const [code] = await once(b.ws, 'close');
   assert.equal(code, 4004);
   assert.equal(await readFile(save, 'utf8'), '{broken');
+}));
+
+test('normal sessions reject debug commands and persist a purchased mount for other players', () => withServer(async (saves, restart) => {
+  const token = 'stable'.repeat(4);
+  const a = join(token, 'Лис');
+  const hello = await a.until((m) => m.t === 'hello');
+  assert.equal(hello.debug, false);
+  a.say({ t: 'debug', action: 'coins' });
+  a.say({ t: 'ping', n: 9 });
+  await a.until((m) => m.t === 'pong' && m.n === 9);
+  assert.ok(!a.seen.some((m) => m.t === 'drop'));
+
+  const chest = STASHES.find((s) => s.rank === 3);
+  hello.s[0] = chest.x;
+  hello.s[1] = chest.z;
+  a.say({ t: 's', s: hello.s });
+  a.say({ t: 'open', id: chest.id });
+  const drop = await a.until((m) => m.t === 'drop' && m.coin);
+  a.say({ t: 'pick', id: drop.id });
+  await a.until((m) => m.t === 'bag' && m.coins === 1);
+  await restart();
+
+  // Set up a returning player with the full price at the village stand.
+  const file = path.join(saves, (await readdir(saves)).find((name) => name.endsWith('.json')));
+  const data = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(data.own.coins, 1);
+  data.own.coins = PRICE_RACCOON;
+  await writeFile(file, JSON.stringify({ ...data, x: DEN.x, z: DEN.z }));
+  const buyer = join(token, 'Лис');
+  await buyer.until((m) => m.t === 'bag');
+  for (let i = 0; i < PRICE_RACCOON; i++) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, PAY_MS));
+    buyer.say({ t: 'pay' });
+  }
+  await buyer.until((m) => m.t === 'bag' && m.mount === 'raccoon' && m.coins === 0);
+  await restart();
+  const back = join(token, 'Лис');
+  await back.until((m) => m.t === 'bag' && m.raccoon && m.coins === 0);
+  const friend = join('friend'.repeat(4), 'Друг');
+  const info = await friend.until((m) => m.t === 'hello');
+  assert.equal(info.players.find((p) => p.name === 'Лис').mount, 'raccoon');
+  back.ws.close();
+  friend.ws.close();
 }));
 
 test('local chat stops at 30 m, global reaches everyone, and only the server sets the sender', () => withServer(async () => {

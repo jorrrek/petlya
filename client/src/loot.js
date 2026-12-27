@@ -1,4 +1,6 @@
 // Finds, hiding places, graves and the bag: what the server says about them, and what the hand can do right now.
+import { PURSE } from '../../shared/market.js';
+import { createMarket } from './market.js';
 import { describe } from '../../shared/forge.js';
 import { STASHES } from '../../shared/trails.js';
 import { createBag } from './bag.js';
@@ -10,13 +12,14 @@ const SMITH = { x: 14.2, z: 172, r: 4.5 };
 const total = (goods) => Object.values(goods).reduce((a, b) => a + b, 0);
 
 /** game: { scene, height, planks, fx, phone, ui, audio, net, ear, crowd, equip(build) } */
-export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, ear, crowd, equip }) {
+export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, ear, crowd, equip, mountGame }) {
   const things = createThings({ scene, ground: height, planks, fx, phone }), root = document.getElementById('ui');
   const drops = new Map(), graves = new Map(), opened = new Set();
   let own = null, build = '', shop = null, asked = null, waiting = null, wanted = 0;
   things.stashes(STASHES);
 
   const send = (t, more) => net.send({ t, ...more });
+  const market = createMarket({ ...mountGame, root, scene, height, ui, audio, net, send });
   const bag = createBag({
     root, portraits: createPortraits(), describe,
     on: {
@@ -53,9 +56,10 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
     }));
   }
 
-  function lay({ id, x, z, item, goods, from }) {
+  function lay({ id, x, z, item, goods, coin, from }) {
+    if (coin) things.gold({ id, x, z, from });
     if (item) things.drop({ id, x, z, item, from });
-    const d = { id, x, z, item, goods, look: item ? id : things.coins({ x, z, n: Math.min(8, total(goods)), from }), asked: 0 };
+    const d = { id, x, z, item, goods, coin, look: item || coin ? id : things.coins({ x, z, n: Math.min(8, total(goods)), from }), asked: coin && from ? performance.now() + 520 : 0 };
     drops.set(id, d);
     if (from && item?.rank >= 3) audio.crow(ear(x, z));
   }
@@ -80,6 +84,8 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
       opened.clear();
       for (const id of m.opened) { opened.add(id); things.openStash(id, { now: true }); }
     },
+    paid: (m) => market.paid(m.n),
+    mountKind: (m) => crowd.all.get(m.id)?.horse.select(m.kind),
     drop: lay,
     taken(m) {
       const d = drops.get(m.id);
@@ -95,6 +101,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
       graves.delete(m.id);
     },
     bag({ t, note, ...m }) {
+      market.sync(m, own);
       own = m;
       const now = JSON.stringify([m.blade, m.gun].map(({ story, ...i }) => i));
       if (now !== build) { build = now; equip({ blade: m.blade, gun: m.gun }); }
@@ -112,7 +119,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
   };
 
   return {
-    graves, opened, bag, things,
+    graves, opened, bag, things, market,
     get own() { return own; },
     /** Returns true when the message was about things. */
     hear(m) { if (!HEAR[m.t]) return false; HEAR[m.t](m); return true; },
@@ -129,6 +136,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
       for (const g of graves.values()) if (near(g)) return { label: g.own ? 'Вернуть своё' : 'Раскопать', run: () => send('dig', { id: g.id }) };
       for (const s of STASHES) if (!opened.has(s.id) && near(s)) return { label: 'Вскрыть', run: () => send('open', { id: s.id }) };
       if (near(SMITH, SMITH.r)) return { label: 'Кузнец', run: () => { shop = 'smith'; bag.open(view()); } };
+      if (market.canBuy(me)) return { pay: true, label: 'Держи · купить енота', run() {} };
       if (asked && performance.now() > asked.until) asked = null;
       for (const o of crowd.all.values()) {
         const p = o.hero.group.position;
@@ -153,8 +161,9 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
       if ((wanted -= dt) > 0) return;
       wanted = 0.1;
       for (const d of drops.values()) {
-        if (d.item || time < d.asked || Math.hypot(d.x - me.x, d.z - me.z) > POCKET) continue;
-        d.asked = time + 1;
+        if (d.coin && own?.coins >= PURSE) continue;
+        if (d.item || performance.now() < d.asked || Math.hypot(d.x - me.x, d.z - me.z) > POCKET) continue;
+        d.asked = performance.now() + 1000;
         send('pick', { id: d.id });
       }
       if (shop && Math.hypot(SMITH.x - me.x, SMITH.z - me.z) > SMITH.r + 2) { shop = null; bag.close(); }

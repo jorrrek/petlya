@@ -1,6 +1,8 @@
 // Everything that changes hands: finds on the ground, hiding places, graves, the smith and trades between people.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { PURSE } from '../shared/market.js';
+import { scatter } from './market.js';
 import { CURSED_WAKES } from '../shared/cursed.js';
 import { BAG, PRICE, graft, graftTrouble, handOf, isRust, makeItem, rankOf, reforge, rusty } from '../shared/forge.js';
 import { STASHES } from '../shared/trails.js';
@@ -56,7 +58,7 @@ export class Loot {
 
   /** old: what the save file remembers. */
   arrive(p, old) {
-    p.own = { ...rusty(), bag: [], goods: none(), streak: 0, opened: {}, dry: 4, kills: 0, ...(old.own ?? {}) };
+    p.own = { ...rusty(), bag: [], goods: none(), coins: 0, mount: 'horse', raccoon: false, grabReady: 0, streak: 0, opened: {}, dry: 4, kills: 0, ...(old.own ?? {}) };
     p.build = { blade: p.own.blade, gun: p.own.gun };
   }
   greet(p) {
@@ -70,7 +72,8 @@ export class Loot {
   tell(p, note = null) {
     const { blade, gun, bag, goods } = p.own, d = p.deal;
     const trade = d && { name: d.with.name, mine: d.mine, mineOk: d.ok, theirs: d.with.deal.mine.map((id) => d.with.own.bag.find((i) => i.id === id)).filter(Boolean), theirsOk: d.with.deal.ok };
-    this.send(p, { t: 'bag', blade, gun, bag, goods, trade: trade ?? null, price: PRICE, ...(note ? { note } : {}) });
+    const { coins, raccoon, mount, grabReady } = p.own;
+    this.send(p, { t: 'bag', blade, gun, bag, goods, coins, raccoon, mount, paid: p.paid ?? 0, grabWait: Math.max(0, grabReady - Date.now()), trade: trade ?? null, price: PRICE, ...(note ? { note } : {}) });
   }
 
   give(p, goods) {
@@ -108,7 +111,10 @@ export class Loot {
   pick(p, id) {
     const d = this.drops.get(id);
     if (!d || dist(d, this.at(p)) > REACH + 2) return;
-    if (d.item) {
+    if (d.coin) {
+      if (p.own.coins >= PURSE || p.s[11] <= 0 || dist(d, this.at(p)) > 2.8) return;
+      p.own.coins++;
+    } else if (d.item) {
       if (p.own.bag.length >= BAG && !isRust(p.own[handOf(d.item)])) return this.send(p, { t: 'note', text: 'Сумка полна.' });
       this.receive(p, d.item);
     } else this.give(p, d.goods);
@@ -128,6 +134,7 @@ export class Loot {
     const { h } = this.realm.how, hand = h === 'charm' ? null : h;
     if (hand) { const w = p.own[hand]; if (!isRust(w)) w.story.kills++; }
     p.own.kills++;
+    scatter(this, f, f.kind === 'hangman' ? 8 : f.kind === 'brute' ? 4 : 1);
     const greedy = p.build.blade.curse === 'greed' || p.build.gun.curse === 'greed', luck = (table.luck ?? 0) + (this.night ? 0.5 : 0) + (f.z < CURSED_Z ? 1 : 0) + (f.hunts ? 1.2 : 0);
     const sure = p.own.dry >= PITY;
     if (sure || this.rand() < table.weapon * (this.night ? 1.4 : 1) * (greedy ? 2 : 1) * (f.hunts ? 2 : 1)) {
@@ -146,6 +153,7 @@ export class Loot {
     this.send(p, { t: 'opened', id });
     const luck = s.rank - 1 + (this.night ? 0.5 : 0) + (s.z < CURSED_Z ? 0.6 : 0), from = { x: s.x, z: s.z + 0.5 };
     if (this.rand() < [0, 0.5, 0.85, 1][s.rank]) this.lay({ item: this.weapon(s.look, s, luck, null, s.rank === 3 ? 2 : 1) }, from, 1.5);
+    scatter(this, from, s.rank + 1);
     this.lay({ goods: { ash: s.rank + Math.floor(this.rand() * 3), hide: 1 + Math.floor(this.rand() * 2), bone: Math.floor(this.rand() * 3) } }, from, 1.2);
   }
 

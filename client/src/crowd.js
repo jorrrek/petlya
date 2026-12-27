@@ -59,6 +59,7 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
     enter(p) {
       const hero = new Person(kit[p.body === 'f' ? 'heroF' : 'heroM'].scene, kit.human, HERO_LIGHT), horse = new Horse(kit);
       const o = { id: p.id, name: p.name, hero, horse, gear: arm(hero, p.build, auras), h: newHorse(0, 0), sat: 0, from: new THREE.Vector3(), cut: null, trail: null, axe: { flying: null, spin: 0 } };
+      horse.select(p.mount);
       horse.onHoof = hoof(false);
       hero.group.visible = horse.group.visible = false;
       scene.add(hero.group, horse.group);

@@ -938,6 +938,16 @@ export function createThings({ scene, ground, planks, fx, phone }) {
     spawn(id, x, z, weaponLoot(item), { el: item.el, rank: item.rank, rim: !item.el, from, yaw: restingYaw(id) });
   }
 
+  function gold({ id, x, z, from }) {
+    const rim = new Bin(), face = new Bin();
+    const disk = (y, r) => ring(0, y, 0, r, r, 12);
+    rim.loft(disk(0, .185), disk(.064, .185), 0xde8b21);
+    face.poly(disk(.065, .185), 0xffc550);
+    face.poly(disk(.067, .136), 0xd98518);
+    face.poly(disk(.069, .084), 0xffdf7c);
+    spawn(id, x, z, { body: chunk(rim), glow: chunk(face), size: [.38, .08, .38] }, { from, yaw: 0 });
+  }
+
   function coins({ x, z, n, from }) {
     const id = `coins:${++serial}`;
     const yaw = restingYaw(id);
@@ -1054,5 +1064,5 @@ export function createThings({ scene, ground, planks, fx, phone }) {
     decals.texture.dispose();
   }
 
-  return { stashes: drawStashes, openStash, closeStash, drop, take, coins, grave, dropGrave, update, dispose };
+  return { stashes: drawStashes, openStash, closeStash, drop, take, coins, gold, grave, dropGrave, update, dispose };
 }

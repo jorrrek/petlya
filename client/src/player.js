@@ -248,7 +248,10 @@ export function createPlayer(game) {
 
   function control(dt) {
     const { x, z } = input.move, down = f.act === 'down', targets = foes.targets(), aim = pointing(dt);
-    if (input.take('whistle') && !down) whistle();
+    if (input.take('whistle') && !down) {
+      if (mode === 'riding' && game.loot.own?.mount === 'raccoon') game.loot.market.grab();
+      else whistle();
+    }
     const intent = {
       x, z, aim, loose: input.touch, held: input.attack.held, attack: input.take('attack'),
       roll: mode === 'foot' && input.take('roll'), swap: input.take('swap'), heal: input.take('heal'), skill1: input.take('skill1'), skill2: input.take('skill2'),
@@ -264,6 +267,7 @@ export function createPlayer(game) {
       }
       idle = v < 0.5 ? idle + dt : 0;
       const able = !down && f.act !== 'hurt' && f.act !== 'hung' && me.roll <= 0, find = able ? game.loot.offer({ x: me.x, z: me.z, idle }) ?? (Math.hypot(me.x - BELL.x, me.z - BELL.z) < BELL.reach ? { label: 'Ударить в колокол', run: game.knell } : null) : null, near = able && gap < HORSE.reach;
+      game.loot.market.hold(find?.pay && input.useHeld);
       input.setUse(find?.label ?? (near ? 'В седло' : null));
       if ((find || near) && input.take('use')) { if (find) find.run(); else mount(); }
     } else {
@@ -382,6 +386,12 @@ export function createPlayer(game) {
   return {
     me, steed, hero, fighter: f, danger,
     get mode() { return mode; },
+    meetMount(den, bought) {
+      if (mode !== 'foot' || f.hp <= 0 || Math.hypot(me.x - den.x, me.z - den.z) > HORSE.reach) return;
+      called = 0;
+      Object.assign(steed, newHorse(den.x, den.z), { face: .64 });
+      if (bought) mount();
+    },
     get riding() { return mode !== 'foot'; },
     get lift() { return lift; },
     enter(s) {

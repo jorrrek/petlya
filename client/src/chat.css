@@ -1,9 +1,9 @@
 .chat {
   position: absolute;
   z-index: 4;
-  left: 23%;
-  bottom: 25%;
-  width: min(610px, 51%);
+  left: var(--left);
+  bottom: clamp(110px, 18dvh, 185px);
+  width: clamp(330px, 34vw, 480px);
   pointer-events: none;
   color: #f5f1e8;
   font: clamp(16px, 1.35vw, 20px)/1.28 var(--narrow);
@@ -25,10 +25,32 @@
   flex: none;
   padding: 2px 12px;
   background: linear-gradient(90deg, #090a0ccc, #090a0c88 72%, transparent);
-  animation: chat-arrive 180ms ease-out, chat-fade 1s 6s ease-in forwards;
+  animation: chat-arrive 180ms ease-out;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 @keyframes chat-arrive { from { opacity: 0; transform: translateY(6px); } }
-@keyframes chat-fade { to { opacity: 0; } }
+/* Speech follows the world camera. The compact transcript stays by the HUD. */
+.speech {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  max-width: min(260px, 40vw);
+  width: max-content;
+  border: 1px solid #718e83;
+  color: #fff3da;
+  background: #101113eb;
+  box-shadow: 0 2px 6px #0005;
+  padding: 5px 10px;
+  font: 16px/1.22 var(--narrow);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.speech[data-channel=global] { border-color: #ba8f54; }
 @media (prefers-reduced-motion: reduce) {
   .chat-feed > div { animation: none; }
 }
@@ -80,13 +102,13 @@
 }
 @media (any-pointer: coarse) {
   .chat .chat-open { display: block; }
-  .chat { left: 13%; width: min(610px, 54%); bottom: 24%; }
+  .chat { width: min(380px, 46%); bottom: var(--bottom); }
 }
 @media (max-width: 660px) {
-  .chat { left: var(--left); width: calc(100% - var(--left) - var(--right)); bottom: 28%; }
+  .chat { width: min(340px, 100% - var(--left) - var(--right)); }
   .chat button { padding: 0 9px; }
   .chat-feed { max-height: 19dvh; }
 }
 @media (any-pointer: coarse) and (min-width: 540px) and (max-width: 715px) and (orientation: landscape) {
-  .chat { width: calc(100% - var(--left) - 238px); bottom: 20%; }
+  .chat { width: min(335px, 100% - var(--left) - 238px); }
 }
