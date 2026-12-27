@@ -1,65 +1,50 @@
 import { CHAT_LIMIT, CHAT_RADIUS } from '../../shared/chat.js';
 import './chat.css';
 
+const channels = { local: 'Рядом', global: 'Всем' };
+const PREVIEW_MS = 7000;
+
 export function createChat(parent, net, input, canOpen) {
   const root = document.createElement('section');
   root.className = 'chat';
   root.hidden = true;
   root.setAttribute('aria-label', 'Чат');
   root.innerHTML = `
-    <button class="chat-open" title="Открыть чат (Enter)">Чат</button>
+    <button class="chat-open" aria-label="Открыть чат">Чат</button>
+    <div class="chat-feed" aria-live="polite"></div>
     <div class="chat-panel" hidden>
-      <header>
-        <button data-channel="local">Рядом · ${CHAT_RADIUS} м</button>
-        <button data-channel="global">Глобальный</button>
-        <button class="chat-close" aria-label="Закрыть чат">×</button>
-      </header>
       <div class="chat-log" role="log" aria-label="Сообщения"></div>
       <div class="chat-note" role="status"></div>
       <form autocomplete="off">
+        <button type="button" class="chat-channel" title="Сменить канал (Tab)"></button>
         <input aria-label="Сообщение" maxlength="${CHAT_LIMIT}" enterkeyhint="send">
-        <button type="submit">Отправить</button>
+        <button type="submit" aria-label="Отправить">↵</button>
+        <button type="button" class="chat-close" aria-label="Закрыть чат">×</button>
       </form>
     </div>`;
   parent.append(root);
   const find = (selector) => root.querySelector(selector);
   const toggle = find('.chat-open'), panel = find('.chat-panel'), log = find('.chat-log');
-  const field = find('input'), note = find('.chat-note');
-  const channels = new Map();
-  let active, lastSent = -Infinity;
-  for (const tab of root.querySelectorAll('[data-channel]')) {
-    const channel = tab.dataset.channel;
-    channels.set(channel, { tab, label: tab.textContent, rows: [], unread: 0, draft: '' });
-    tab.onclick = () => open(channel);
-  }
-
-  function update() {
-    let count = 0;
-    for (const [channel, c] of channels) {
-      count += c.unread;
-      c.tab.textContent = c.label + (c.unread ? ' · ' + c.unread : '');
-      c.tab.setAttribute('aria-pressed', String(channel === active));
-    }
-    toggle.textContent = count ? 'Чат · ' + count : 'Чат';
-    toggle.classList.toggle('unread', count > 0);
-  }
+  const field = find('input'), note = find('.chat-note'), feed = find('.chat-feed');
+  const channelButton = find('.chat-channel');
+  const history = { local: [], global: [] }, drafts = { local: '', global: '' };
+  let active = 'local', lastSent = -Infinity;
 
   function open(channel) {
     if (!canOpen()) return;
     input.releaseAll();
-    if (active) channels.get(active).draft = field.value;
+    drafts[active] = field.value;
     active = channel;
-    const c = channels.get(active);
-    c.unread = 0;
-    update();
+    channelButton.dataset.channel = channel;
+    channelButton.textContent = channels[channel] + ' ▾';
+    field.placeholder = channel === 'local' ? `Игрокам в радиусе ${CHAT_RADIUS} м` : 'Всем на сервере';
+    field.value = drafts[channel];
+    feed.replaceChildren();
     toggle.hidden = true;
     panel.hidden = false;
     note.textContent = '';
-    log.replaceChildren(...c.rows);
     log.scrollTop = log.scrollHeight;
-    field.placeholder = active === 'local' ? 'Написать тем, кто рядом' : 'Написать всем на сервере';
-    field.value = c.draft;
-    field.focus();
+    field.focus({ preventScroll: true });
   }
 
   function close() {
@@ -68,24 +53,28 @@ export function createChat(parent, net, input, canOpen) {
     field.blur();
   }
 
-  toggle.onclick = () => open(active ?? 'local');
+  toggle.onclick = () => open(active);
+  channelButton.onclick = () => open(active === 'local' ? 'global' : 'local');
   find('.chat-close').onclick = close;
   window.addEventListener('pointerdown', (e) => {
     if (!panel.hidden && !root.contains(e.target)) close();
   });
   window.addEventListener('keydown', (e) => {
-    if (!panel.hidden || root.hidden || e.repeat || e.isComposing || e.key !== 'Enter' ||
-        e.target.closest?.('button, input, textarea, select, [contenteditable]') || !canOpen()) return;
+    if (root.hidden || !panel.hidden || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+        e.code !== 'KeyT' || e.target.closest?.('button, input, textarea, select, [contenteditable]') || !canOpen()) return;
     e.preventDefault();
-    open(active ?? 'local');
+    open(e.shiftKey ? 'global' : 'local');
   });
   panel.onkeydown = (e) => {
     e.stopPropagation();
     if (e.isComposing) return;
     if (e.key === 'Escape') close();
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (!e.repeat) channelButton.click();
+    }
     if (e.key === 'Enter' && e.repeat) e.preventDefault();
   };
-  // Keep the keyboard in the chat when clicking the history or the panel border.
   panel.addEventListener('mousedown', (e) => {
     if (!e.target.closest('button, input')) e.preventDefault();
   });
@@ -94,38 +83,44 @@ export function createChat(parent, net, input, canOpen) {
     e.preventDefault();
     field.focus();
     const text = field.value.trim();
-    if (!text) return;
+    if (!text) return close();
     if (!net.online) { note.textContent = 'Нет связи с сервером'; return; }
     if (performance.now() - lastSent < 1000) { slow(); return; }
     net.send({ t: 'chat', channel: active, text });
     lastSent = performance.now();
     field.value = '';
-    note.textContent = '';
+    close();
   };
+
+  function preview(row) {
+    feed.append(row);
+    if (feed.childElementCount > 5) feed.firstElementChild.remove();
+    setTimeout(() => row.remove(), PREVIEW_MS);
+  }
 
   function slow() {
     note.textContent = 'Подожди секунду перед отправкой';
+    if (panel.hidden) preview(note.cloneNode(true));
   }
 
   return {
     show() { root.hidden = false; },
     receive(m) {
       if (m.t === 'chatSlow') return slow();
-      const c = channels.get(m.channel);
-      if (!c) return;
-      const row = document.createElement('div'), name = document.createElement('b');
+      if (!Object.hasOwn(channels, m.channel)) return;
+      const row = document.createElement('div'), label = document.createElement('span'), name = document.createElement('b');
+      row.dataset.channel = m.channel;
+      label.textContent = '[' + channels[m.channel] + ']';
       name.textContent = m.id === net.id ? 'Вы' : m.name;
-      row.append(name, ' · ', m.text);
-      c.rows.push(row);
-      if (c.rows.length > 80) c.rows.shift().remove();
-      if (panel.hidden || active !== m.channel) {
-        c.unread = Math.min(80, c.unread + 1);
-        update();
-      } else {
-        const atEnd = log.scrollHeight - log.clientHeight - log.scrollTop < 10;
-        log.append(row);
-        if (atEnd || m.id === net.id) log.scrollTop = log.scrollHeight;
-      }
+      row.append(label, ' ', name, ': ', m.text);
+
+      const atEnd = log.scrollHeight - log.clientHeight - log.scrollTop < 10;
+      const rows = history[m.channel];
+      rows.push(row);
+      if (rows.length > 80) rows.shift().remove();
+      log.append(row);
+      if (panel.hidden) preview(row.cloneNode(true));
+      else if (atEnd || m.id === net.id) log.scrollTop = log.scrollHeight;
     },
   };
 }
