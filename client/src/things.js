@@ -938,14 +938,25 @@ export function createThings({ scene, ground, planks, fx, phone }) {
     spawn(id, x, z, weaponLoot(item), { el: item.el, rank: item.rank, rim: !item.el, from, yaw: restingYaw(id) });
   }
 
+  // A bevel, recessed face and raised four-point star, shared by every gold drop.
+  const minted = (() => {
+    const edge = new Bin(), face = new Bin();
+    const disk = (y, r) => ring(0, y, 0, r, r, 24);
+    edge.skin(disk(.005, .205), disk(.045, .218), 0xa86016);
+    face.skin(disk(.045, .218), disk(.072, .195), 0xffbc43);
+    face.skin(disk(.072, .195), disk(.072, .157), 0xffe994, 1.25);
+    face.skin(disk(.072, .157), disk(.06, .143), 0x984508);
+    face.poly(disk(.06, .143), 0xe58912);
+    const tips = ring(0, .064, 0, .137, .137, 8);
+    for (let i = 1; i < 8; i += 2) tips[i].multiplyScalar(.39).setY(.064);
+    for (let i = 0; i < 8; i++) {
+      face.poly([tips[i], tips[(i + 1) % 8], V(0, .1, 0)], i % 2 ? 0xffcb50 : 0xfff3ab, 1.3);
+    }
+    return { body: chunk(edge), glow: chunk(face), size: [.44, .1, .44] };
+  })();
+
   function gold({ id, x, z, from }) {
-    const rim = new Bin(), face = new Bin();
-    const disk = (y, r) => ring(0, y, 0, r, r, 12);
-    rim.loft(disk(0, .185), disk(.064, .185), 0xde8b21);
-    face.poly(disk(.065, .185), 0xffc550);
-    face.poly(disk(.067, .136), 0xd98518);
-    face.poly(disk(.069, .084), 0xffdf7c);
-    spawn(id, x, z, { body: chunk(rim), glow: chunk(face), size: [.38, .08, .38] }, { from, yaw: 0 });
+    spawn(id, x, z, minted, { from, yaw: restingYaw(id) });
   }
 
   function coins({ x, z, n, from }) {
@@ -984,6 +995,59 @@ export function createThings({ scene, ground, planks, fx, phone }) {
       if (d.thread) lists.thread.push([d.thread, new THREE.Matrix4().makeTranslation(d.x, ground(d.x, d.z), d.z)]);
     }
     rebuild(loose, lists);
+  }
+
+  // One additive draw for nearby gold, including the arc before landing.
+  const halos = (() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    const fade = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+    for (const [radius, opacity] of [[0, .62], [.21, .46], [.39, .21], [.7, .045], [1, 0]]) {
+      fade.addColorStop(radius, 'rgba(255,255,255,' + opacity + ')');
+    }
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, 96, 96);
+    const material = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false,
+    });
+    const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const m = new THREE.InstancedMesh(plane, material, phone ? 48 : 96);
+    m.count = 0;
+    m.frustumCulled = false;
+    m.setColorAt(0, new THREE.Color());
+    root.add(m);
+    return m;
+  })();
+  const goldLight = new THREE.Color(1, .39, .046), atGold = V();
+
+  function shine(night, focus) {
+    halos.count = 0;
+    for (const d of drops.values()) {
+      if (d.loot !== minted || Math.hypot(d.x - focus.x, d.z - focus.z) > 24) continue;
+      const phase = clock * 3.4 + d.x * 7 + d.z * 11;
+      const pulse = .5 + .5 * Math.sin(phase);
+      const size = 1.28 + .24 * pulse + .28 * night;
+      const matrix = flying(d) ? d.meshes[0].matrix : d.matrix;
+      atGold.setFromMatrixPosition(matrix);
+      spark.position.copy(atGold).addScaledVector(TO_CAMERA, .11);
+      spark.scale.set(size, size, size);
+      spark.updateMatrix();
+      halos.setMatrixAt(halos.count, spark.matrix);
+      halos.setColorAt(halos.count, tinted.copy(goldLight).multiplyScalar(.64 + .3 * pulse + .22 * night));
+      const flash = Math.max(0, Math.sin(phase * .73)) ** 24;
+      if (flash > .04 && glints.count < GLINTS) {
+        spark.position.copy(atGold).addScaledVector(TO_CAMERA, .16);
+        spark.position.x += .095;
+        spark.scale.setScalar(.6 * flash);
+        spark.updateMatrix();
+        glints.setMatrixAt(glints.count, spark.matrix);
+        glints.setColorAt(glints.count++, tinted.setRGB(1.6, 1.12, .48).multiplyScalar(flash));
+      }
+      if (++halos.count === halos.instanceMatrix.count) break;
+    }
+    if (halos.count) halos.instanceMatrix.needsUpdate = halos.instanceColor.needsUpdate = true;
   }
 
   // ----- glints -----
@@ -1048,6 +1112,7 @@ export function createThings({ scene, ground, planks, fx, phone }) {
     materials.decal.color.setScalar(1 - (1 - RIM.night) * night);
     materials.thread.opacity = THREAD.day + (THREAD.night - THREAD.day) * night;
     glints.count = 0;
+    shine(night, focus);
     for (const s of stashes.values()) glint(s, night, focus);
     for (const g of graves.values()) glint(g, night, focus);
     glints.instanceMatrix.needsUpdate = glints.instanceColor.needsUpdate = true;
@@ -1057,6 +1122,9 @@ export function createThings({ scene, ground, planks, fx, phone }) {
     for (const d of [...drops.values()]) remove(d);
     root.traverse((o) => o.geometry?.dispose());
     scene.remove(root);
+    halos.material.map.dispose();
+    halos.material.dispose();
+    halos.dispose();
     glints.material.dispose();
     glints.dispose();
     for (const m of Object.values(materials)) m.dispose();

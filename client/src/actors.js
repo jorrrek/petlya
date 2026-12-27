@@ -361,6 +361,9 @@ export function weaponMesh({ geometry, glow }, color) {
   return mesh;
 }
 
+const GALLOP_BEATS = [[.05, .86], [.22, .62], [.4, .73], [.62, 1]];
+const WALK_BEATS = [[.1, .95], [.35, .76], [.6, 1], [.85, .79]];
+
 /** Four legs: the horse, and the coyote. */
 export class Horse {
   constructor(models) {
@@ -410,17 +413,21 @@ export class Horse {
     this.group.rotation.set(this.pitch, h.face, -h.lean);
 
     if (!this.horse.visible) {
-      this.pet.animate(dt, v);
+      const accent = this.pet.animate(dt, v);
+      if (accent && v > .6) this.onHoof?.(h, true, accent);
       return;
     }
     // Four hoof beats per stride.
     const lead = gallop > 0.5 ? base.Gallop : base.Walk, phase = lead.parts[0].time / lead.duration;
-    if (v > 0.6) {
-      for (const at of gallop > 0.5 ? [0.05, 0.22, 0.4, 0.62] : [0.1, 0.35, 0.6, 0.85]) {
+    // Switching clips is not a loop wrap. Never stack missed impacts in one frame.
+    if (v > .6 && lead === this.lastGait) {
+      const beats = gallop > .5 ? GALLOP_BEATS : WALK_BEATS;
+      for (const [at, accent] of beats) {
         const crossed = this.beat <= phase ? at > this.beat && at <= phase : at > this.beat || at <= phase;
-        if (crossed) this.onHoof?.(h, gallop);
+        if (crossed) { this.onHoof?.(h, false, accent); break; }
       }
     }
+    this.lastGait = lead;
     this.beat = phase;
   }
 }

@@ -57,6 +57,10 @@ body { color: var(--bone); font-family: var(--narrow); }
   transition: opacity 0.8s;
 }
 .title.leaving { opacity: 0; pointer-events: none; }
+.title.startup-error { position: fixed; justify-content: center; text-align: center; overflow: auto; }
+.startup-error h2 { margin: 0; font: 400 clamp(24px, 5vw, 42px)/1.15 var(--serif); }
+.startup-error p { max-width: 430px; margin: 16px 0 24px; font-size: 19px; line-height: 1.4; text-wrap: balance; }
+.startup-error button { flex-shrink: 0; }
 
 .hero { position: relative; font-size: min(12rem, 15vw, 27vh); line-height: 1; }
 h1 {

@@ -32,7 +32,14 @@ const canvas = document.getElementById('view');
 const ui = createUI(), audio = createAudio(), input = createInput(canvas), map = createMap(document.getElementById('ui'));
 input.show({ combat: true });
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' });
+} catch (cause) {
+  const error = new Error('WebGL renderer unavailable', { cause });
+  error.name = 'RendererError';
+  throw error;
+}
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
@@ -89,10 +96,10 @@ const who = await ready;
 /** How loud something is over there, and on which side. */
 const ear = (x, z) => ({ near: 1 - smooth(5, 55, Math.hypot(x - player.me.x, z - player.me.z)), pan: clamp((x - player.me.x) / 14, -0.9, 0.9) });
 const shake = (x, z, power) => eye.shake(power * (1 - smooth(4, 22, Math.hypot(x - player.me.x, z - player.me.z))));
-const hoof = (own) => (h) => {
-  const at = own ? { near: 1 } : ear(h.x, h.z), hard = Math.min(1, h.v / HORSE.gallop);
+const hoof = (own) => (h, paw, accent) => {
+  const at = ear(h.x, h.z), hard = Math.min(1, h.v / HORSE.gallop);
   if (at.near <= 0.02) return;
-  audio.hoof({ ...at, hard });
+  audio.hoof({ ...at, hard, paw, accent: own ? accent : accent * .65 });
   if (h.v > 3) motes.dust(h.x, height(h.x, h.z), h.z, -Math.sin(h.face) * h.v * 0.12, -Math.cos(h.face) * h.v * 0.12, hard, DUST);
 };
 

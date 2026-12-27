@@ -346,12 +346,26 @@ export const FOE_VOICES = {
 // ---------------------------------------------------------------- the rest
 
 const world = {
-  hoof: [4, () => {
-    const out = samples(0.22);
-    mix(out, thump(0.2, rand(120, 160), 55, 0.035));
-    mix(out, burst(0.18, 'bp', rand(600, 1100), 1.2, 0.002, 0.028), 0, 1.6);
-    mix(out, burst(0.05, 'hp', 2200, 0.7, 0.001, 0.008), rand(0, 0.012), 0.4);
-    return finish(out);
+  // A short hollow contact followed by the weight settling into soft earth.
+  hoof: [8, () => {
+    const out = samples(.24), pitch = rand(.92, 1.08);
+    mix(out, burst(.09, 'bp', 830 * pitch, 1.6, .002, .012), 0, .48);
+    mix(out, burst(.15, 'bp', 320 * pitch, 2.4, .004, .021), .002, 1.6);
+    mix(out, thump(.17, 162 * pitch, 78 * pitch, .023, .006), .005, .42);
+    mix(out, burst(.2, 'lp', 440 * pitch, .85, .009, .032), .007, 1.6);
+    grains(out, .012, .094, 7, 510, 2100, .19, .004);
+    return finish(filter(out, 'lp', 2550), .84);
+  }],
+  // Two padded feet land close together, then drag a little grit.
+  paw: [7, () => {
+    const out = samples(.23);
+    for (const [at, level] of [[0, 1], [rand(.024, .044), .52]]) {
+      mix(out, burst(.16, 'lp', rand(420, 640), .8, .009, .022), at, level);
+      mix(out, thump(.12, rand(145, 180), 90, .019, .008), at, .23 * level);
+    }
+    mix(out, burst(.17, 'bp', rand(810, 1290), .84, .017, .024), .012, .19);
+    grains(out, .021, .1, 7, 650, 2000, .1, .003);
+    return finish(filter(out, 'lp', 2200), .78);
   }],
   step: [4, () => {
     const out = samples(0.2);
