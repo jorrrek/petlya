@@ -12,7 +12,6 @@ const A = new THREE.Vector3();
 /** game: { kit, scene, net, fx, audio, ui, eye, ear, hoof, height, motes } */
 export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audio, ui, eye, ear, hoof, height }) {
   const all = new Map();
-  const names = () => ui.online([...all.values()].map((o) => o.name));
 
   const DEEDS = {
     swing(o, near, move, wind, cut, rest, type, heavy) {
@@ -64,7 +63,6 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
       hero.group.visible = horse.group.visible = false;
       scene.add(hero.group, horse.group);
       all.set(p.id, o);
-      names();
     },
     leave(id) {
       const o = all.get(id);
@@ -75,7 +73,6 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
       scene.remove(o.horse.group);
       all.delete(id);
       ui.dropLabel(id);
-      names();
     },
     gear(id, build) {
       const o = all.get(id);

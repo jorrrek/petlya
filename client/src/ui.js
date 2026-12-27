@@ -135,7 +135,6 @@ export function createUI() {
   const tags = el('div', 'tags', hud);
   const place = el('div', 'place', hud);
   const hint = el('div', 'hint', hud);
-  const online = el('ul', 'online', hud);
 
   const health = el('div', 'health', hud);
   health.setAttribute('role', 'meter');
@@ -205,7 +204,7 @@ export function createUI() {
   const status = el('div', 'status', root);
   status.setAttribute('role', 'status');
   el('div', 'rotate', root).textContent = 'Поверни телефон';
-  for (const node of [hint, online, health, gunBox, status, lowVeil, bossBox, poolBox, partyBox, goodsBox, sayBox, downBox, raiseBox]) node.hidden = true;
+  for (const node of [hint, health, gunBox, status, lowVeil, bossBox, poolBox, partyBox, goodsBox, sayBox, downBox, raiseBox]) node.hidden = true;
 
   const labels = new Map(); // id -> { node, name, x, y, visible }
   const foes = new Map(); // id -> bar over an enemy
@@ -239,7 +238,6 @@ export function createUI() {
   let title = null;
   let progress = 0;
   let lastPlace = null;
-  let shownOnline = '';
   let shownHealth = '';
   let shownRounds = '';
   let dark = false;
@@ -303,18 +301,6 @@ export function createUI() {
 
     hint(text) {
       setText(hint, text);
-    },
-
-    online(names) {
-      const key = JSON.stringify(names);
-      if (key === shownOnline) return;
-      shownOnline = key;
-      online.hidden = names.length === 0;
-      online.replaceChildren(...names.map((name) => {
-        const item = document.createElement('li');
-        item.textContent = name;
-        return item;
-      }));
     },
 
     label(id, name, x, y, visible) {

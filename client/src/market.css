@@ -90,30 +90,39 @@
 .den-price i { border: 1px solid #f3c477; background-color: #1d140b9e; }
 .market .change-mount, .market .grab { position: absolute; top: calc(var(--top) + 149px); right: var(--right); }
 .market .dev-open, .dev-tools { position: absolute; left: var(--left); top: calc(var(--top) + 65px); }
+.market .dev-open { left: calc(var(--left) + 134px); }
 .dev-tools {
   top: calc(var(--top) + 108px);
-  width: 210px;
+  width: min(358px, 94vw);
+  grid-template-columns: repeat(2, 1fr);
   display: grid;
   gap: 6px;
   background: #0e0e0ef5;
   border: 1px solid var(--iron);
   padding: 12px;
   pointer-events: auto;
-  max-height: 58dvh;
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 108px);
   overflow: auto;
   touch-action: pan-y;
 }
 .dev-tools strong { font: 21px var(--serif); }
 .dev-tools small { color: var(--bone); }
 .dev-tools button { text-align: left; }
-.dev-tools button:last-child { color: #edaaa0; }
+.dev-tools .reset { color: #edaaa0; }
+.dev-events { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.dev-events button { text-align: center; }
+.dev-tools strong, .dev-tools small { grid-column: 1 / -1; }
+.dev-tools small { font-size: 15px; }
+.dev-tools small:nth-of-type(2) { border-top: 1px solid var(--iron); padding-top: 6px; }
 @media (any-pointer: coarse) {
   .market .purse { top: var(--top); right: calc(var(--right) + 124px); transform-origin: top right; scale: .72; }
   .market .change-mount, .market .grab { top: calc(var(--top) + 32px); right: auto; left: calc(var(--left) + 136px); }
   .market .dev-open { top: calc(var(--top) + 117px); left: var(--left); }
   .dev-tools {
-    top: calc(var(--top) + 158px);
-    max-height: calc(100dvh - 179px);
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    max-height: 90dvh;
     width: min(365px, 94vw);
     grid-template-columns: repeat(2, 1fr);
     gap: 4px;

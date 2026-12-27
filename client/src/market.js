@@ -3,7 +3,7 @@ import { DEN, GRAB_RADIUS, PAY_MS, PRICE_RACCOON, PURSE } from '../../shared/mar
 import { raccoon } from './raccoon.js';
 import './market.css';
 
-export function createMarket({ root, scene, height, ui, audio, net, send, input, eye, player, horse, debug }) {
+export function createMarket({ root, scene, height, ui, audio, net, send, input, eye, player, horse, ambient, access }) {
   const den = raccoon(), pos = new THREE.Vector3(DEN.x, height(DEN.x, DEN.z), DEN.z);
   den.group.position.copy(pos);
   den.group.rotation.y = .64;
@@ -124,10 +124,11 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
   button(purse, () => send('toss'));
   button(change, () => send('switchMount'));
   button(grab, useGrab);
-  if (debug) developerTools(hud, button, send, player, ui);
+  const setAccess = developerTools(hud, button, send, player, ui, ambient);
+  setAccess(access);
 
   return {
-    hold, paid: payment, grab: useGrab,
+    access: setAccess, hold, paid: payment, grab: useGrab,
     canBuy: (me) => own?.mount && !own.raccoon && Math.hypot(DEN.x - me.x, DEN.z - me.z) <= DEN.reach,
     sync(m, old) {
       if (old && !old.raccoon && m.raccoon) {
@@ -189,13 +190,14 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
   };
 }
 
-function developerTools(hud, button, send, player, ui) {
+function developerTools(hud, button, send, player, ui, ambient) {
   const toggle = document.createElement('button'), panel = document.createElement('div');
   toggle.className = 'dev-open';
   toggle.textContent = 'F8 · Отладка';
   panel.className = 'dev-tools';
   panel.hidden = true;
-  panel.innerHTML = '<strong>Полигон</strong><small>Отдельное сохранение</small>';
+  panel.innerHTML = '<strong></strong><small></small>';
+  let sandbox;
   hud.append(toggle, panel);
   panel.addEventListener('touchmove', (e) => e.stopPropagation());
   button(toggle, () => { panel.hidden = !panel.hidden; });
@@ -204,15 +206,44 @@ function developerTools(hud, button, send, player, ui) {
     heal: 'Вылечить героя', ready: 'Восстановить Хватку', test: 'Сбросить покупку и монеты',
   })) {
     const node = document.createElement('button');
+    if (action === 'test') node.className = 'reset';
     node.textContent = title;
     panel.append(node);
     button(node, () => {
       if (action === 'heal') return player().heal(100);
-      if (action === 'test' && player().riding) return ui.say('Сначала спешься.');
+      if (action === 'test') {
+        if (player().riding) return ui.say('Сначала спешься.');
+        if (!sandbox && !confirm('Убрать енота и обнулить монеты в твоём сохранении на сервере?')) return;
+      }
       send('debug', { action });
     });
   }
+  const heading = document.createElement('small');
+  heading.textContent = 'События · только на твоём экране';
+  const events = document.createElement('div');
+  events.className = 'dev-events';
+  panel.append(heading, events);
+  for (const [kind, label] of Object.entries({ crows: 'Вороны', gust: 'Вихрь', lights: 'Огоньки' })) {
+    const node = document.createElement('button');
+    node.textContent = label;
+    events.append(node);
+    button(node, () => {
+      panel.hidden = true;
+      ambient.start(kind, player().me);
+    });
+  }
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'F8' && !e.repeat && !e.target.closest?.('input')) { e.preventDefault(); toggle.click(); }
+    if (e.code === 'Escape') panel.hidden = true;
+    if (e.code === 'F8' && !toggle.hidden && !e.repeat && !e.target.closest?.('input,textarea')) {
+      e.preventDefault();
+      toggle.click();
+    }
   });
+  return (access) => {
+    toggle.hidden = !access.debug;
+    panel.hidden = true;
+    sandbox = access.sandbox ?? access.debug; // older servers only enabled debug in the sandbox
+    panel.querySelector('strong').textContent = sandbox ? 'Полигон' : 'Общий сервер';
+    panel.querySelector('small').textContent = sandbox ? 'Отдельное сохранение' : 'Добычу видят все. Вещи и монеты сохраняются.';
+  };
 }
