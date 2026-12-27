@@ -1,7 +1,7 @@
 // The other players: their bodies, horses and deeds, a tenth of a second in the past.
 import * as THREE from 'three';
 import { GUNS } from '../../shared/arsenal.js';
-import { newHorse, wrap } from '../../shared/move.js';
+import { HORSE, newHorse, wrap } from '../../shared/move.js';
 import { SKILLS, stepFlying } from '../../shared/skills.js';
 import { clamp } from '../../shared/world.js';
 import { HERO_LIGHT, Horse, Person } from './actors.js';
@@ -92,7 +92,7 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
         hero.group.visible = o.horse.group.visible = true;
         const turn = dt > 0 ? wrap(s.hface - h.face) / dt : 0;
         h.lean += (clamp(turn * s.hv * 0.02, -0.3, 0.3) - h.lean) * (1 - Math.exp(-7 * dt));
-        Object.assign(h, { x: s.hx, z: s.hz, face: s.hface, v: s.hv });
+        Object.assign(h, { x: s.hx, z: s.hz, face: s.hface, v: s.hv, jump: Math.min(HORSE.jump, Math.max(0, s.jump)) });
         o.horse.update(dt, h, height);
         if (s.riding && o.sat === 0) o.from.copy(hero.group.position);
         o.sat = s.riding ? Math.min(1, o.sat + dt / 0.42) : 0;

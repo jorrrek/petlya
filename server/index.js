@@ -144,7 +144,7 @@ function plainHit(h) {
 
 // ---------- the wire ----------
 
-// A player's state: x, z, facing, stance, horse x, horse z, horse facing, horse speed, riding, vx, vz, hp, scar, hand
+// A player's state: x, z, facing, stance, horse x, horse z, horse facing, horse speed, riding, vx, vz, hp, scar, hand, optional horse jump time remaining
 const STATE = 14;
 
 function leave(p) {
@@ -217,7 +217,7 @@ wss.on('connection', (ws, req) => {
     }
     if (!p || !players.has(p.id) || closing) return;
 
-    if (m.t === 's' && Array.isArray(m.s) && m.s.length === STATE && m.s.every(Number.isFinite)) {
+    if (m.t === 's' && Array.isArray(m.s) && (m.s.length === STATE || m.s.length === STATE + 1) && m.s.every(Number.isFinite)) {
       const now = Date.now(), dt = Math.min(1, (now - p.at) / 1000);
       p.at = now;
       // Players own their movement so that dodging never waits for the network.
@@ -225,8 +225,9 @@ wss.on('connection', (ws, req) => {
       p.slack = Math.min(8, p.slack + MAX_SPEED * dt);
       const step = Math.hypot(m.s[0] - p.s[0], m.s[1] - p.s[1]);
       if (step > p.slack && !p.waking) return send(ws, { t: 'back', s: p.s });
+      // Spawn and reconnect establish a new origin, not a distance travelled this tick.
+      p.slack = p.waking ? 6 : p.slack - step;
       p.waking = false;
-      p.slack -= step;
       p.s = m.s;
       for (const i of [0, 1, 4, 5]) p.s[i] = clamp(p.s[i], -EDGE, EDGE);
       place(p);

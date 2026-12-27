@@ -282,7 +282,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.ta
 function begin() {
   last = performance.now() / 1000;
   renderer.setAnimationLoop(frame);
-  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон   1 перевязка   H конь   F взять, в седло   I сумка   M карта   G монета   T рядом   Shift+T всем');
+  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон / прыжок коня   1 перевязка   H конь   F взять, в седло   I сумка   M карта   G монета   T рядом   Shift+T всем');
   setTimeout(() => ui.hint(null), 16000);
   if (location.hash === '#dev') window.game = { ambient, loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }

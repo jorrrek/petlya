@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOOT, HORSE, callHorse, newFoot, newHorse, startRoll, stepFoot, stepHorse, wrap } from './move.js';
+import { FOOT, HORSE, callHorse, jumpHorse, newFoot, newHorse, startRoll, stepFoot, stepHorse, wrap } from './move.js';
 import { Guide } from './nav.js';
 
 const DT = 1 / 60;
@@ -80,4 +80,37 @@ test('a zero or backwards time step never breaks a position', () => {
     callHorse(h, p, new Guide(0.9), dt);
   }
   assert.ok([p.x, p.z, p.vx, h.x, h.z, h.v, h.lean].every(Number.isFinite));
+});
+
+test('a timed gallop jump clears a fence at different frame rates', () => {
+  for (const hz of [20, 30, 60, 120]) {
+    const ride = (jump) => {
+      const h = newHorse(-130, 32);
+      h.face = Math.PI / 2;
+      h.v = HORSE.gallop;
+      if (jump) assert.ok(jumpHorse(h));
+      for (let i = 0; i < hz; i++) stepHorse(h, 1, 0, false, 1 / hz);
+      return h;
+    };
+    assert.ok(ride(false).x < -124);
+    const h = ride(true);
+    assert.ok(h.x > -118);
+    assert.equal(h.jump, 0);
+    assert.equal(jumpHorse(h), false);
+    run(0.3, () => stepHorse(h, 1, 0, false, DT));
+    assert.ok(jumpHorse(h));
+  }
+});
+
+test('a jumping horse keeps its momentum and cannot jump again in midair', () => {
+  const h = newHorse(...OPEN);
+  h.v = HORSE.gallop;
+  jumpHorse(h);
+  run(0.4, () => stepHorse(h, 0, 1, false, DT));
+  const start = h.z;
+  assert.equal(jumpHorse(h), false);
+  run(0.2, () => stepHorse(h, 0, -1, false, DT));
+  assert.equal(h.face, 0);
+  assert.ok(h.z > start + 2);
+  assert.equal(h.v, HORSE.gallop);
 });

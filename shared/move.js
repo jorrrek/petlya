@@ -3,13 +3,13 @@
 import { clamp, collide, smooth } from './world.js';
 
 export const FOOT = { speed: 5.4, accel: 42, stop: 60, turn: 15, radius: 0.38, roll: { time: 0.44, dist: 4.5, rest: 0.16 } };
-export const HORSE = { trot: 6.5, gallop: 13, spur: 16.5, accel: 6.8, brake: 17, coast: 5.5, radius: 0.85, turnSlow: 3.7, turnFast: 1.5, reach: 3.4 };
+export const HORSE = { trot: 6.5, gallop: 13, spur: 16.5, accel: 6.8, brake: 17, coast: 5.5, radius: 0.85, turnSlow: 3.7, turnFast: 1.5, reach: 3.4, jump: 0.96, recovery: 0.28 };
 
 export const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 const toward = (v, goal, step) => (v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step));
 
 export const newFoot = (x, z) => ({ x, z, vx: 0, vz: 0, face: 0, roll: 0, rest: 0, rx: 0, rz: 0, far: 1 });
-export const newHorse = (x, z) => ({ x, z, face: 0, v: 0, lean: 0, skid: false });
+export const newHorse = (x, z) => ({ x, z, face: 0, v: 0, lean: 0, skid: false, jump: 0, recovery: 0 });
 
 /** Starts a roll towards the stick, or straight ahead if the stick is idle. A tired one is shorter and ends in a stumble. */
 export function startRoll(p, ix, iz, tired = false) {
@@ -57,6 +57,18 @@ export function glide(p, dt) {
   collide(p, FOOT.radius);
 }
 
+export function jumpHorse(h) {
+  if (h.jump > 0 || h.recovery > 0) return false;
+  h.jump = HORSE.jump;
+  h.skid = false;
+  return true;
+}
+
+// Gallop_Jump compresses the legs before takeoff and extends them before landing.
+export function horseAir(h) {
+  return clamp((HORSE.jump - h.jump - 0.2) / 0.64, 0, 1);
+}
+
 /**
  * A horse has weight: it wins speed slowly, turns wide at a gallop, and when asked to
  * turn back it digs in and skids before it comes round.
@@ -69,8 +81,18 @@ export function stepHorse(h, ix, iz, spur, dt) {
 
 /** Runs towards the angle `way` wishing to go at speed `goal`; with no way it coasts to a stop. */
 function drive(h, way, goal, zeal, dt) {
+  h.recovery = Math.max(0, h.recovery - dt);
+  if (h.jump > 0) {
+    h.jump = Math.max(0, h.jump - dt);
+    if (!h.jump) h.recovery = HORSE.recovery;
+  }
+  const air = horseAir(h), flying = air > 0 && air < 1;
   let turned = 0, rate = HORSE.coast;
-  if (way !== null) {
+  if (flying) {
+    // Momentum carries the horse through the arc even if the rider releases the stick.
+    rate = 0;
+    h.skid = false;
+  } else if (way !== null) {
     const diff = wrap(way - h.face), sharp = Math.abs(diff);
     h.skid = sharp > (h.skid ? 1.2 : 2.1) && h.v > (h.skid ? 2 : 6.5);
     goal = h.skid ? 1.5 : goal * (1 - 0.4 * smooth(0.5, 1.9, sharp));
@@ -87,7 +109,7 @@ function drive(h, way, goal, zeal, dt) {
   const x = h.x, z = h.z;
   h.x += Math.sin(h.face) * h.v * dt;
   h.z += Math.cos(h.face) * h.v * dt;
-  if (collide(h, HORSE.radius) && dt > 0) {
+  if (collide(h, HORSE.radius, flying && air > 0.1 && air < 0.9) && dt > 0) {
     // Scraping along a wall costs exactly the speed it takes away.
     h.v = Math.min(h.v, Math.hypot(h.x - x, h.z - z) / dt);
   }

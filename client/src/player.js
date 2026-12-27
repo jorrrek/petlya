@@ -6,7 +6,7 @@ import { killed } from '../../shared/charms.js';
 import { ceiling, dress, hangUp, letDown, newFighter, stepFighter } from '../../shared/fighter.js';
 import { BELL, partHit } from '../../shared/hangman.js';
 import { SKILLS } from '../../shared/skills.js';
-import { FOOT, HORSE, callHorse, newFoot, newHorse, startRoll, stepHorse, wrap } from '../../shared/move.js';
+import { FOOT, HORSE, callHorse, jumpHorse, newFoot, newHorse, startRoll, stepHorse, wrap } from '../../shared/move.js';
 import { Guide } from '../../shared/nav.js';
 import { EDGE, PLACES, clamp, collide } from '../../shared/world.js';
 import { ELEMENTS } from './fx.js';
@@ -252,9 +252,13 @@ export function createPlayer(game) {
       if (mode === 'riding' && game.loot.own?.mount === 'raccoon') game.loot.market.grab();
       else whistle();
     }
+    const roll = input.take('roll'), use = input.take('use');
+    const onHorse = mode === 'riding' && game.loot.own?.mount !== 'raccoon';
+    input.setJump(onHorse);
+    if (onHorse && roll && !down && f.act !== 'hurt' && f.act !== 'hung') jumpHorse(steed);
     const intent = {
       x, z, aim, loose: input.touch, held: input.attack.held, attack: input.take('attack'),
-      roll: mode === 'foot' && input.take('roll'), swap: input.take('swap'), heal: input.take('heal'), skill1: input.take('skill1'), skill2: input.take('skill2'),
+      roll: mode === 'foot' && roll, swap: input.take('swap'), heal: input.take('heal'), skill1: input.take('skill1'), skill2: input.take('skill2'),
     };
     if (mode === 'foot') {
       stepFighter(f, me, intent, targets, dt, emit);
@@ -269,7 +273,7 @@ export function createPlayer(game) {
       const able = !down && f.act !== 'hurt' && f.act !== 'hung' && me.roll <= 0, find = able ? game.loot.offer({ x: me.x, z: me.z, idle }) ?? (Math.hypot(me.x - BELL.x, me.z - BELL.z) < BELL.reach ? { label: 'Ударить в колокол', run: game.knell } : null) : null, near = able && gap < HORSE.reach;
       game.loot.market.hold(find?.pay && input.useHeld);
       input.setUse(find?.label ?? (near ? 'В седло' : null));
-      if ((find || near) && input.take('use')) { if (find) find.run(); else mount(); }
+      if ((find || near) && use) { if (find) find.run(); else mount(); }
     } else {
       if (mode === 'mounting' && (mounting += dt / 0.42) >= 1) mode = 'riding';
       stepHorse(steed, x, z, input.run, dt);
@@ -281,8 +285,8 @@ export function createPlayer(game) {
       me.vz = Math.cos(steed.face) * steed.v;
       if (!f.act && f.ready <= 0) me.face = steed.face;
       stepFighter(f, me, intent, targets, dt, emit, steed);
-      input.setUse('Спешиться');
-      if (mode === 'riding' && input.take('use')) dismount();
+      input.setUse(steed.jump ? null : 'Спешиться');
+      if (mode === 'riding' && use && !steed.jump) dismount();
     }
   }
 
@@ -406,7 +410,7 @@ export function createPlayer(game) {
       [me.x, me.z] = s;
       if (mode !== 'foot') [steed.x, steed.z] = s;
     },
-    state: () => [me.x, me.z, me.face, f.act === 'down' ? 1 : f.act === 'hung' ? 4 : f.act === 'charge' ? 2 : f.act === 'aim' || f.ready > 0 ? 3 : 0, steed.x, steed.z, steed.face, steed.v, mode === 'foot' ? 0 : 1, me.vx, me.vz, f.hp, f.scar, f.hand === 'gun' ? 1 : 0],
+    state: () => [me.x, me.z, me.face, f.act === 'down' ? 1 : f.act === 'hung' ? 4 : f.act === 'charge' ? 2 : f.act === 'aim' || f.ready > 0 ? 3 : 0, steed.x, steed.z, steed.face, steed.v, mode === 'foot' ? 0 : 1, me.vx, me.vz, f.hp, f.scar, f.hand === 'gun' ? 1 : 0, steed.jump],
     /** New weapons in the hands. Rounds that no longer fit are lost. */
     equip(build) {
       gear.dispose();

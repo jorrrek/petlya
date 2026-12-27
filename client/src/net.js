@@ -111,7 +111,9 @@ export function createNet(who, on) {
       const b = k[i], a = k[Math.max(0, i - 1)], span = b.at - a.at;
       const f = span > 0 ? Math.min(1, Math.max(0, (t - a.at) / span)) : 1, mix = (n) => a.s[n] + (b.s[n] - a.s[n]) * f, turn = (n) => a.s[n] + wrap(b.s[n] - a.s[n]) * f;
       const vx = span > 0 && f < 1 ? (b.s[0] - a.s[0]) / span : 0, vz = span > 0 && f < 1 ? (b.s[1] - a.s[1]) / span : 0;
+      const before = a.s[14] ?? 0, after = b.s[14] ?? 0;
       return {
+        jump: after > before ? after : before + (after - before) * f,
         x: mix(0), z: mix(1), face: turn(2), stance: b.s[3], hx: mix(4), hz: mix(5), hface: turn(6), hv: mix(7), riding: b.s[8] > 0,
         speed: Math.hypot(vx, vz), heading: Math.atan2(vx, vz), hp: b.s[11], scar: b.s[12], hand: b.s[13] ? 'gun' : 'blade',
       };

@@ -22,6 +22,7 @@ const TEXT_FIELDS = 'input, textarea, [contenteditable]';
 const icon = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const GLYPHS = {
   attack: icon('<path d="M5 21 19 4.500M13.500 11C11 11 8.500 11.500 6.500 13 5.500 8.500 7.500 4 12 2c0 2.500 1.800 4.500 5 5"/>'),
+  jump: icon('<path d="M3 19h5m8 0h5M4 15Q12 -5 20 15m-6-3 6 3 1-6"/>'),
   roll: icon('<path d="m8 5 7 7-7 7M15 5l7 7-7 7M2 9h5M2 15h5"/>'),
   swap: icon('<path d="M3 7h4l10 10h4M3 17h4L17 7h4M18 4l3 3-3 3M18 14l3 3-3 3"/>'),
   skill1: icon('<path d="M12 5v14M9 5h6M9 19h6"/>'),
@@ -273,9 +274,16 @@ export function createInput(canvas) {
       const at = pressed.get(name);
       pressed.delete(name);
       // Actions polled every frame should survive a slow frame.
-      if (name === 'whistle' || name === 'toss' || name === 'bag') return at !== undefined;
-      const windowMs = name === 'use' || name === 'switchMount' ? 450 : BUFFER_MS;
+      if (name === 'whistle' || name === 'toss' || name === 'bag' || name === 'roll' || name === 'use') return at !== undefined;
+      const windowMs = name === 'switchMount' ? 450 : BUFFER_MS;
       return at !== undefined && performance.now() - at <= windowMs;
+    },
+    setJump(active) {
+      const el = buttons.roll;
+      if (el.classList.contains('jump') === active) return;
+      el.classList.toggle('jump', active);
+      el.innerHTML = active ? GLYPHS.jump : GLYPHS.roll;
+      el.setAttribute('aria-label', active ? 'Прыжок коня' : LABELS.roll);
     },
     setUse(label) {
       const el = buttons.use;

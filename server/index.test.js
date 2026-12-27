@@ -299,3 +299,46 @@ test('moving away invalidates team invitations and blocks remote invites', () =>
   a.ws.close();
   b.ws.close();
 }));
+
+test('a distant spawn or wake does not consume the next movement allowance', () => withServer(async () => {
+  const a = join('walker'.repeat(4), 'Странник');
+  const { s } = await a.until(m => m.t === 'hello');
+  for (const z of [-80, s[1]]) {
+    if (z === s[1]) {
+      const dead = [...s];
+      dead[1] = -80;
+      dead[11] = 0;
+      a.say({ t: 's', s: dead });
+      a.say({ t: 'died' });
+      const lost = await a.until(m => m.t === 'lost');
+      assert.deepEqual(lost.wake, { x: s[0], z });
+      a.say({ t: 'wake' });
+    }
+    const state = [...s];
+    state[1] = z;
+    a.say({ t: 's', s: state });
+    state[0] += 0.25;
+    a.say({ t: 's', s: state });
+    a.say({ t: 'ping', n: z });
+    await a.until(m => m.t === 'pong' && m.n === z);
+    assert.equal(a.seen.some(m => m.t === 'back'), false, 'walking immediately after spawn');
+    state[0] += 100;
+    a.say({ t: 's', s: state });
+    await a.until(m => m.t === 'back' && m.s[1] === z);
+    a.seen.length = 0;
+  }
+  a.ws.close();
+}));
+
+test('horse jump time reaches observers alongside riding state', () => withServer(async () => {
+  const rider = join('rider'.repeat(4), 'Всадник'), observer = join('watch'.repeat(4), 'Свидетель');
+  const { id, s } = await rider.until(m => m.t === 'hello');
+  await observer.until(m => m.t === 'hello');
+  s[8] = 1;
+  rider.say({ t: 's', s: [...s, 0.52] });
+  await observer.until(m => m.t === 'w' && m.p.some(row => row[0] === id && row[9] === 1 && row[15] === 0.52));
+  rider.say({ t: 's', s: [...s, 0] });
+  await observer.until(m => m.t === 'w' && m.p.some(row => row[0] === id && row[15] === 0));
+  rider.ws.close();
+  observer.ws.close();
+}));

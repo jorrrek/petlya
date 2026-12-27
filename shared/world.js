@@ -157,14 +157,18 @@ for (const o of [...PROPS, ...GRAVES, ...DRESSING, ...SOLID, ...YARD_SOLID]) {
   cells.get(k).push(o);
 }
 
+// Fence panels use 30 cm colliders. Telegraph poles and gibbets stay solid.
+const jumpable = new Set([...GRAVES, ...SOLID.filter(o => o.r === 0.3),
+  ...PROPS.filter(o => ROCKS.includes(o.kind) && o.s <= 1)]);
 const WALLS = [...BUILDINGS, ...YARD_BOXES];
 
 /** Pushes a circle out of trees, rocks, graves, fences and walls. Writes into `p` and returns true if it touched something. */
-export function collide(p, radius) {
+export function collide(p, radius, jumping = false) {
   let hit = false;
   for (let ox = -1; ox <= 1; ox++) {
     for (let oz = -1; oz <= 1; oz++) {
       for (const o of cells.get(key(p.x + ox * CELL, p.z + oz * CELL)) ?? []) {
+        if (jumping && jumpable.has(o)) continue;
         const dx = p.x - o.x, dz = p.z - o.z, min = radius + o.r, d2 = dx * dx + dz * dz;
         if (d2 >= min * min) continue;
         const d = Math.sqrt(d2) || 0.001;
@@ -175,6 +179,7 @@ export function collide(p, radius) {
     }
   }
   for (const b of WALLS) {
+    if (jumping && b.low) continue;
     const dx = p.x - b.x, dz = p.z - b.z;
     if (Math.abs(dx) + Math.abs(dz) > 24) continue;
     const c = Math.cos(b.rot), s = Math.sin(b.rot);
