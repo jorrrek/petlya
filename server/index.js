@@ -40,19 +40,53 @@ let clock = DAY_LENGTH * 0.3; // start in the grey of the morning
 const keyOf = (token) => createHash('sha256').update(token).digest('hex').slice(0, 32);
 const saveFile = (token) => path.join(SAVES, `${keyOf(token)}.json`);
 
+// A token can outlive several sockets. Serialize writes across all of them.
+const writes = new Map();
+const sessions = new Map(); // token -> latest socket, including connections still loading
+
 async function load(token) {
   try {
-    return JSON.parse(await fs.readFile(saveFile(token), 'utf8'));
-  } catch {
-    return {};
+    const data = JSON.parse(await fs.readFile(saveFile(token), 'utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid character save');
+    return data;
+  } catch (e) {
+    if (e.code === 'ENOENT') return {};
+    throw e; // Never replace an unreadable save with a starter character.
   }
 }
 
-async function save(p) {
-  await fs.mkdir(SAVES, { recursive: true });
+function save(p) {
   const file = saveFile(p.token), tmp = `${file}.${p.id}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify({ name: p.name, body: p.body, x: p.s[0], z: p.s[1], scar: p.s[12], own: p.own }));
-  await fs.rename(tmp, file);
+  const data = JSON.stringify({ name: p.name, body: p.body, x: p.s[0], z: p.s[1], scar: p.s[12], own: p.own });
+  const writing = (writes.get(p.token) ?? Promise.resolve()).then(async () => {
+    await fs.mkdir(SAVES, { recursive: true });
+    await fs.writeFile(tmp, data);
+    await fs.rename(tmp, file);
+    return true;
+  }).catch((e) => {
+    console.error('save failed:', e.message);
+    send(p.ws, { t: 'note', text: 'Не удалось сохранить персонажа. Не выходи из игры.' });
+    return false;
+  }).finally(() => {
+    if (writes.get(p.token) === writing) writes.delete(p.token);
+  });
+  writes.set(p.token, writing);
+  return writing;
+}
+
+// A bag update can also be just a trade preview. Only persist real inventory changes.
+// Freeze the reply before waiting, as another pickup may already be on its way.
+async function sendLoot(p, m) {
+  if (m.t !== 'bag') return send(p.ws, m);
+  const own = JSON.stringify(p.own);
+  if (own !== p.lastOwn) {
+    p.lastOwn = own;
+    save(p);
+  }
+  const reply = JSON.stringify(m);
+  const pending = writes.get(p.token);
+  if (pending && !(await pending)) p.lastOwn = null;
+  if (p.ws.readyState === 1) p.ws.send(reply);
 }
 
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
@@ -76,7 +110,7 @@ const realm = new Realm({
   },
 });
 const wild = new Wild(realm);
-const loot = new Loot({ players, realm, send: (p, m) => send(p.ws, m), all: broadcast, clock: () => clock, file: path.join(SAVES, 'graves.json') });
+const loot = new Loot({ players, realm, send: sendLoot, all: broadcast, clock: () => clock, file: path.join(SAVES, 'graves.json') });
 await loot.restore();
 realm.fallen = (f, by) => loot.fallen(f, by);
 
@@ -108,10 +142,19 @@ function plainHit(h) {
 // A player's state: x, z, facing, stance, horse x, horse z, horse facing, horse speed, riding, vx, vz, hp, scar, hand
 const STATE = 14;
 
+function leave(p) {
+  if (!players.has(p.id)) return;
+  loot.leave(p);
+  players.delete(p.id);
+  realm.players.delete(p.id);
+  broadcast({ t: 'leave', id: p.id });
+  save(p);
+}
+
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 wss.on('connection', (ws) => {
   let nextChat = 0;
-  let p = null, budget = 160, joining = false;
+  let p = null, budget = 160, token = null;
   const refill = setInterval(() => (budget = Math.min(160, budget + 90)), 1000);
 
   ws.on('message', async (raw) => {
@@ -120,20 +163,36 @@ wss.on('connection', (ws) => {
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
 
-    if (m.t === 'join' && !p && !joining) {
-      joining = true;
+    if (m.t === 'join' && !token) {
       if (typeof m.token !== 'string' || !/^[\w-]{16,64}$/.test(m.token)) return ws.close(4001, 'token');
-      if (players.size >= MAX_PLAYERS) return ws.close(4002, 'full');
-      const old = await load(m.token);
-      if (ws.readyState !== 1) return;
-      for (const q of players.values()) if (q.token === m.token) q.ws.close(4003, 'elsewhere');
+      token = m.token;
+      // Claim the slot before I/O. A reload can beat the old socket's close event.
+      const previous = sessions.get(token);
+      if (!previous && sessions.size >= MAX_PLAYERS) return ws.close(4002, 'full');
+      sessions.set(token, ws);
+      if (previous) {
+        const player = [...players.values()].find((q) => q.ws === previous);
+        if (player) leave(player);
+        previous.close(4003, 'elsewhere');
+      }
+      let old;
+      try {
+        const pending = writes.get(token);
+        if (pending && !(await pending)) throw new Error('Previous session was not saved');
+        old = await load(token);
+      } catch (e) {
+        console.error('load failed:', e.message);
+        return ws.close(4004, 'save unavailable');
+      }
+      if (ws.readyState !== 1 || sessions.get(token) !== ws || closing) return;
       const spot = { x: old.x ?? PLACES.town.x + 2, z: old.z ?? PLACES.town.z + 6 }, scar = clamp(Number(old.scar) || 0, 0, 75);
       p = {
-        id: nextId++, ws, token: m.token, at: Date.now(), slack: 6, key: keyOf(m.token),
+        id: nextId++, ws, token, at: Date.now(), slack: 6, key: keyOf(token),
         name: cleanName(m.name ?? old.name), body: (m.body ?? old.body) === 'f' ? 'f' : 'm',
         s: [spot.x, spot.z, 0, 0, spot.x + 3, spot.z, 0, 0, 0, 0, 0, 100 - scar, scar, 0],
       };
       loot.arrive(p, old);
+      p.lastOwn = JSON.stringify(p.own);
       p.waking = true; // the first word about where he stands is believed: he may be back after a lost connection
       players.set(p.id, p);
       place(p);
@@ -142,7 +201,7 @@ wss.on('connection', (ws) => {
       loot.greet(p);
       return;
     }
-    if (!p) return;
+    if (!p || !players.has(p.id) || closing) return;
 
     if (m.t === 's' && Array.isArray(m.s) && m.s.length === STATE && m.s.every(Number.isFinite)) {
       const now = Date.now(), dt = Math.min(1, (now - p.at) / 1000);
@@ -198,12 +257,8 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     clearInterval(refill);
-    if (!p) return;
-    loot.leave(p);
-    players.delete(p.id);
-    realm.players.delete(p.id);
-    broadcast({ t: 'leave', id: p.id });
-    save(p).catch((e) => console.error('save failed:', e.message));
+    if (sessions.get(token) === ws) sessions.delete(token);
+    if (p) leave(p);
   });
   ws.on('error', () => ws.terminate());
 });
@@ -230,14 +285,15 @@ setInterval(() => {
 }, TICK);
 
 setInterval(() => loot.tick(), 1000);
-setInterval(() => players.forEach((p) => save(p).catch((e) => console.error('save failed:', e.message))), 30_000);
+setInterval(() => players.forEach(save), 30_000);
 
 let closing = false;
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
     if (closing) return;
     closing = true;
-    await Promise.allSettled([...[...players.values()].map(save), loot.keep()]);
+    players.forEach(save);
+    await Promise.allSettled([...writes.values(), loot.keep()]);
     process.exit(0);
   });
 }

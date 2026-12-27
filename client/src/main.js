@@ -183,7 +183,7 @@ const net = createNet(who, {
   boss(b) { foes.get(b.id)?.boss?.tell(b); },
   link(state) {
     if (state !== 'ok') foes.clear();
-    ui.status({ ok: null, lost: 'Связь потеряна. Возвращаюсь…', full: 'Округ переполнен.', elsewhere: 'Ты вошёл с другого устройства.' }[state]);
+    ui.status({ ok: null, lost: 'Связь потеряна. Возвращаюсь…', full: 'Округ переполнен.', elsewhere: 'Ты вошёл с другого устройства.', saveError: 'Не удалось загрузить сохранение. Попробуй зайти позже.' }[state]);
   },
 });
 
