@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { CHAT_LIMIT, CHAT_RADIUS } from '../shared/chat.js';
 import { DRUM, ELEMENTS } from '../shared/arsenal.js';
 import { RULES, mostOf } from '../shared/charms.js';
 import { makeItem } from '../shared/forge.js';
@@ -109,6 +110,7 @@ const STATE = 14;
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 wss.on('connection', (ws) => {
+  let nextChat = 0;
   let p = null, budget = 160, joining = false;
   const refill = setInterval(() => (budget = Math.min(160, budget + 90)), 1000);
 
@@ -155,6 +157,19 @@ wss.on('connection', (ws) => {
       p.s = m.s;
       for (const i of [0, 1, 4, 5]) p.s[i] = clamp(p.s[i], -EDGE, EDGE);
       place(p);
+    } else if (m.t === 'chat') {
+      if (m.channel !== 'local' && m.channel !== 'global') return;
+      if (typeof m.text !== 'string' || m.text.length > CHAT_LIMIT) return;
+      const text = m.text.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/g, ' ').trim();
+      if (!text) return;
+      const now = Date.now();
+      if (now < nextChat) return send(ws, { t: 'chatSlow' });
+      nextChat = now + 1000;
+      const msg = { t: 'chat', channel: m.channel, id: p.id, name: p.name, text };
+      if (m.channel === 'global') return broadcast(msg);
+      for (const q of players.values()) {
+        if (Math.hypot(q.s[0] - p.s[0], q.s[1] - p.s[1]) <= CHAT_RADIUS) send(q.ws, msg);
+      }
     } else if (m.t === 'hit') {
       const hit = cleanHit(m.h, p.build), f = realm.foes.get(m.f), d = Math.hypot(m.dx, m.dz);
       if (!hit || !f || !(d > 0.5 && d < 1.5) || Math.hypot(f.x - p.s[0], f.z - p.s[1]) > 32) return;
