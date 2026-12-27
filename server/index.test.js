@@ -1,25 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { once } from 'node:events';
+import { STASHES } from '../shared/trails.js';
 import { BUILDINGS, EDGE, GRAVES, PLACES, PROPS, collide, height, nightness, placeAt } from '../shared/world.js';
 
 const PORT = 3917;
 
 async function withServer(run) {
   const saves = await mkdtemp(path.join(tmpdir(), 'petlya-'));
-  const child = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT, SAVES: saves }, stdio: ['ignore', 'pipe', 'inherit'] });
-  try {
-    await new Promise((ok) => child.stdout.once('data', ok));
-    await run(saves, child);
-  } finally {
-    // The server saves everyone on its way out, so wait for it before cleaning up.
-    const gone = new Promise((ok) => child.once('exit', ok));
-    child.kill();
+  let child;
+  async function stop() {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const gone = once(child, 'exit');
+    child.kill('SIGKILL');
     await gone;
+  }
+  async function restart() {
+    await stop();
+    child = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT, SAVES: saves }, stdio: ['ignore', 'pipe', 'inherit'] });
+    await once(child.stdout, 'data');
+  }
+  try {
+    await restart();
+    await run(saves, restart);
+  } finally {
+    await stop();
     await rm(saves, { recursive: true, force: true });
   }
 }
@@ -67,6 +77,60 @@ test('two players see each other, move, and cannot teleport', () => withServer(a
   await new Promise((r) => setTimeout(r, 150));
   assert.equal((await readdir(saves)).length, 1, 'the character is saved on exit');
   b.ws.close();
+}));
+
+async function collectLoot(token) {
+  const a = join(token, 'Лис');
+  const { s } = await a.until((m) => m.t === 'hello');
+  const stash = STASHES.find((o) => o.rank === 3);
+  s[0] = stash.x;
+  s[1] = stash.z;
+  a.say({ t: 's', s });
+  a.say({ t: 'open', id: stash.id });
+  const weapon = await a.until((m) => m.t === 'drop' && m.item);
+  const goods = await a.until((m) => m.t === 'drop' && m.goods);
+  a.say({ t: 'pick', id: weapon.id });
+  a.say({ t: 'pick', id: goods.id });
+  const bag = await a.until((m) => m.t === 'bag' && m.goods.ash > 0);
+  assert.ok([bag.blade, bag.gun].some((item) => item.id === weapon.item.id));
+  return { a, bag };
+}
+
+test('rejoining while the previous socket is open keeps the latest loot', () => withServer(async () => {
+  const token = 'fox'.repeat(8);
+  const { a, bag } = await collectLoot(token);
+  const b = join(token, 'Лис');
+  assert.deepEqual(await b.until((m) => m.t === 'bag'), bag);
+  a.ws.close();
+  b.ws.close();
+  const c = join(token, 'Лис');
+  assert.deepEqual(await c.until((m) => m.t === 'bag'), bag);
+  c.ws.close();
+}));
+
+test('confirmed loot survives a hard restart before the periodic save', () => withServer(async (_, restart) => {
+  const token = 'fox'.repeat(8);
+  const { bag } = await collectLoot(token);
+  await restart();
+  const b = join(token, 'Лис');
+  assert.deepEqual(await b.until((m) => m.t === 'bag'), bag);
+  const stranger = join('other'.repeat(5), 'Лис');
+  assert.equal((await stranger.until((m) => m.t === 'bag')).goods.ash, 0);
+  stranger.ws.close();
+  b.ws.close();
+}));
+
+test('an unreadable save is never replaced with starter gear', () => withServer(async (saves, restart) => {
+  const token = 'fox'.repeat(8);
+  await collectLoot(token);
+  await restart();
+  const [file] = (await readdir(saves)).filter((name) => name.endsWith('.json'));
+  const save = path.join(saves, file);
+  await writeFile(save, '{broken');
+  const b = join(token, 'Лис');
+  const [code] = await once(b.ws, 'close');
+  assert.equal(code, 4004);
+  assert.equal(await readFile(save, 'utf8'), '{broken');
 }));
 
 test('local chat stops at 30 m, global reaches everyone, and only the server sets the sender', () => withServer(async () => {

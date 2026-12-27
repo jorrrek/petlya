@@ -40,8 +40,9 @@ export function createNet(who, on) {
       me = 0;
       best = spare = Infinity;
       later.length = 0;
-      over = e.code === 4003 || e.code === 4002;
-      on.link(over ? (e.code === 4003 ? 'elsewhere' : 'full') : 'lost');
+      const reason = { 4002: 'full', 4003: 'elsewhere', 4004: 'saveError' }[e.code];
+      over = Boolean(reason);
+      on.link(reason ?? 'lost');
       if (!over) setTimeout(open, Math.min(8000, 500 * 2 ** tries++));
     };
   };
