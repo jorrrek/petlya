@@ -95,9 +95,13 @@
   display: none;
   pointer-events: auto;
   position: fixed;
-  top: calc(var(--top) + 32px);
-  left: calc(var(--left) + 80px);
-  background: #101113cf;
+  top: var(--top);
+  left: calc(var(--left) + 208px);
+  width: 48px;
+  min-height: 46px;
+  padding: 0;
+  font: 14px var(--narrow);
+  background: rgb(14 15 17 / 0.82);
   border: 1px solid var(--iron);
 }
 @media (any-pointer: coarse) {

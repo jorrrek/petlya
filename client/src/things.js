@@ -999,17 +999,16 @@ export function createThings({ scene, ground, planks, fx, phone }) {
 
   // One additive draw for nearby gold, including the arc before landing.
   const halos = (() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 96;
-    const ctx = canvas.getContext('2d');
-    const fade = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
-    for (const [radius, opacity] of [[0, .62], [.21, .46], [.39, .21], [.7, .045], [1, 0]]) {
-      fade.addColorStop(radius, 'rgba(255,255,255,' + opacity + ')');
+    const N = 96, data = new Uint8Array(N * N * 4).fill(255), stops = [[0, .62], [.21, .46], [.39, .21], [.7, .045], [1, 0], [2, 0]];
+    for (let i = 0; i < N * N; i++) {
+      const d = Math.hypot(i % N + .5 - N / 2, Math.floor(i / N) + .5 - N / 2) / (N / 2), k = stops.findIndex(([r]) => r > d), [r0, a0] = stops[k - 1], [r1, a1] = stops[k];
+      data[i * 4 + 3] = 255 * (a0 + (a1 - a0) * (d - r0) / (r1 - r0));
     }
-    ctx.fillStyle = fade;
-    ctx.fillRect(0, 0, 96, 96);
+    const map = new THREE.DataTexture(data, N, N);
+    map.magFilter = map.minFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
     const material = new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false,
+      map, transparent: true, depthWrite: false,
       blending: THREE.AdditiveBlending, toneMapped: false,
     });
     const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);

@@ -1,0 +1,125 @@
+/* The bag, the smith, a trade and the merchants: a list on the left, the chosen thing on the right. */
+.bag-body { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.menu h4 { font: 700 12px/1.4 var(--narrow); letter-spacing: 0.14em; text-transform: uppercase; color: var(--worn); }
+.bag canvas { display: block; width: 100%; height: auto; aspect-ratio: 2; }
+
+.bag-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px 0 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }
+.bag-side > * { flex: none; }
+.bag-hands { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); align-content: start; gap: 6px; }
+.bag-slot { min-height: 62px; border: 1px dashed #2e2d2a; }
+
+/* No rarity frames: a find is told apart by its picture, its glow and its words. */
+.menu .bag-tile { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 46px; padding: 0; border: 1px solid #3a3833; background: #0d0d0f; color: var(--bone); text-align: left; }
+.menu .bag-tile:hover { border-color: var(--worn); }
+.menu .bag-tile:active { background: #1c1b19; }
+.menu .bag-tile[aria-pressed='true'] { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass); }
+.bag-tile small { position: absolute; top: 3px; left: 6px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--worn); }
+.bag-tile b { padding: 2px 7px 4px; overflow: hidden; font: 400 15px/1.2 var(--serif); white-space: nowrap; text-overflow: ellipsis; }
+.bag-tile em { position: absolute; top: 3px; right: 5px; font: 700 13px var(--narrow); }
+.better { color: var(--better); }
+.worse { color: var(--worse); }
+.bag-hands .bag-tile b { font-size: 17px; }
+.menu .bag-tile.donor { border-color: #c4473b; box-shadow: 0 0 0 1px #c4473b; }
+.menu .bag-tile.heir { border-color: var(--bone); box-shadow: 0 0 0 1px var(--bone); }
+.bag-tile.donor::after, .bag-tile.heir::after, .bag-grid .bag-tile.offered::after {
+  content: 'сломается';
+  position: absolute;
+  right: 0;
+  top: 0;
+  padding: 1px 6px;
+  background: var(--blood);
+  font-size: 12px;
+}
+.bag-tile.heir::after { content: 'получит'; background: var(--bone); color: var(--ash); }
+.bag-grid .bag-tile.offered::after { content: 'в обмене'; background: var(--iron); }
+
+.bag-goods { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: auto !important; border-top: 1px solid var(--line); padding: 8px 0 2px; background: #121213; }
+.bag-goods div { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 6px; }
+.bag-goods dt { grid-column: 1 / -1; font-size: 14px; color: var(--bone); }
+.bag-goods dd { font: 400 20px/1.1 var(--serif); color: var(--brass-light); }
+.bag-goods small { font-size: 13px; color: var(--worn); }
+
+.bag-card { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
+.bag-text { flex: 1; min-height: 0; padding: 12px 0 20px 16px; overflow-y: auto; -webkit-mask: linear-gradient(#000 calc(100% - 20px), transparent); mask: linear-gradient(#000 calc(100% - 20px), transparent); touch-action: pan-y; overscroll-behavior: contain; }
+.bag-text > canvas { max-height: 30vh; object-fit: contain; border: 1px solid #262624; background: #0d0d0f; }
+.bag h3 { margin-top: 10px; font: 400 clamp(20px, 3.4vh, 28px)/1.15 var(--serif); letter-spacing: 0.04em; color: var(--text); }
+.bag .kind { font-size: 14px; letter-spacing: 0.08em; color: var(--worn); }
+.bag-text h4 { margin-top: 14px; }
+.bag p.stat { margin-top: 4px; font-size: 16px; line-height: 1.35; }
+.bag p.rule { margin-top: 5px; padding-left: 10px; border-left: 2px solid var(--brass); font: 400 18px/1.3 var(--serif); color: var(--text); }
+.bag p.curse { margin-top: 5px; padding-left: 10px; border-left: 2px solid #a8322a; font-size: 16px; line-height: 1.35; color: var(--worse); }
+.bag p.story { margin-top: 4px; font: italic 400 14px/1.4 var(--serif); color: var(--worn); }
+.held-now { margin-top: 16px; padding-top: 2px; border-top: 1px solid var(--line); opacity: 0.85; }
+.bag .held-now p { font: 400 15px/1.3 var(--narrow); }
+
+.compare { display: grid; grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 1fr); margin-top: 10px !important; font-size: 15px; }
+.compare > * { margin: 0; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--line); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.compare dt { color: var(--worn); }
+.compare .cap { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--worn); }
+.compare .then { color: var(--worn); }
+
+.bag-actions, .bag-accept { display: flex; flex: none; flex-wrap: wrap; gap: 8px; }
+.bag-actions { padding: 8px 0 0 16px; }
+.bag-actions:empty { display: none; }
+.bag .note { padding: 8px 0; font-size: 15px; color: var(--worn); }
+.smith-tell { flex: none; padding: 8px 0 0 16px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.35; color: var(--bone); }
+
+.graft { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.graft figcaption { margin-bottom: 4px; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--worn); }
+.graft .donor figcaption { color: var(--worse); }
+.graft .donor canvas { border: 1px solid #a8322a; filter: saturate(0.6) brightness(0.8); }
+.graft .heir canvas { border: 1px solid var(--bone); }
+.graft b { display: block; margin-top: 5px; font: 400 16px/1.2 var(--serif); }
+.graft .empty { display: grid; place-items: center; aspect-ratio: 2; padding: 6px; border: 1px dashed var(--iron); font-size: 14px; text-align: center; color: var(--worn); }
+.bag .graft p.rule { font-size: 15px; }
+
+.bag-deal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.deal-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 6px; border: 1px solid #3a3833; }
+.deal-side.agreed { border-color: var(--brass); background: #232017; }
+.deal-side h4 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.deal-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); align-content: start; gap: 4px; height: clamp(64px, 14vh, 140px); overflow-y: auto; touch-action: pan-y; }
+.deal-list .empty { font-size: 14px; color: var(--worn); }
+.deal-state { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--worn); }
+.agreed .deal-state { color: var(--brass-light); }
+.bag-accept { padding-bottom: 2px; }
+.trading .bag-accept { position: sticky; bottom: 0; order: 1; margin-top: auto; padding-top: 6px; background: #121213; }
+.trading .bag-goods { display: none; }
+
+.shop .shop-side { padding-bottom: 8px; }
+.shop .bag-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.shop .bag-grid > .kind { grid-column: 1 / -1; }
+.shop .bag-goods { display: none; }
+.shop .price { position: absolute; top: 3px; right: 6px; font-size: 15px; font-weight: 700; color: var(--brass-light); text-shadow: 0 1px 2px #000; }
+.shop .price.short { color: var(--worse); }
+.shop .price.gives { color: var(--bone); font-weight: 400; }
+
+@media (max-height: 620px) {
+  .bag-side { gap: 6px; padding-top: 6px; }
+  .bag-hands canvas { max-height: 17vh; object-fit: contain; }
+  .bag-grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+  .bag-slot { min-height: 56px; }
+  .smithing .bag-text > canvas { display: none; }
+  .bag-goods { padding-top: 3px; }
+  .bag-goods dt { font-size: 13px; }
+  .bag-goods dd { font-size: 16px; }
+  .bag-goods small { font-size: 11px; }
+  .bag-text { padding-top: 8px; padding-left: 12px; }
+  .bag-text > canvas { max-height: 24vh; }
+  .bag h3 { margin-top: 5px; }
+  .bag-text h4 { margin-top: 9px; }
+  .bag p.stat { font-size: 15px; }
+  .bag p.rule { font-size: 16px; }
+  .compare { margin-top: 6px !important; font-size: 14px; }
+  .compare > * { padding-block: 1px; }
+  .bag-actions { padding: 6px 0 0 12px; gap: 6px; }
+  .bag-actions .act { min-width: 100px; }
+  .smith-tell { padding: 4px 0 0 12px; font-size: 13px; line-height: 1.25; }
+  .graft canvas { max-height: 20vh; object-fit: contain; }
+  .graft b { font-size: 14px; }
+  .bag .graft p.rule { font-size: 13px; }
+  .trading .bag-hands { display: none; }
+  .trading .deal-list { height: 62px; }
+  .trading .bag-slot { display: none; }
+  .shop .bag-grid { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); }
+}

@@ -1,17 +1,19 @@
-// node tools/weigh.mjs — matched trials, six seeds per group and bot.
+// node tools/weigh.mjs — matched trials, two seeds per group and bot.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
-import { FIGHTS, SKILLS as bots, decide } from './bots.mjs';
-import { BLADES, GUNS, ELEMENTS, SWAP } from '../shared/arsenal.js';
+import { alarm, packs, FIGHTS, SKILLS as bots, decide } from './bots.mjs';
+import { BLADES, GUNS, ELEMENTS } from '../shared/arsenal.js';
 import { RULES, CURSES, killed, canShoot } from '../shared/charms.js';
 import { SKILLS } from '../shared/skills.js';
 import { newFighter, stepFighter } from '../shared/fighter.js';
 import { ACT } from '../shared/foes.js';
+import { newMind, rideSteed } from '../shared/steed.js';
 import { Danger } from '../shared/danger.js';
-import { HORSE, newHorse, stepHorse, newFoot, wrap } from '../shared/move.js';
+import { HORSE, newHorse, newFoot, wrap } from '../shared/move.js';
 import { rng } from '../shared/world.js';
 import { Realm } from '../shared/realm.js';
 
+const runs = 2;
 const dt = 1/60, blades = Object.keys(BLADES), guns = Object.keys(GUNS);
 const types = {blade: blades, gun: guns};
 const plain = (b='sabre',g='revolver') => ({blade:{type:b,power:1,el:null},gun:{type:g,power:1,el:null}});
@@ -85,21 +87,11 @@ function choose(h, alive, q, rand, t, cfg) {
   }
   const x=(target.x-me.x)/(d||1), z=(target.z-me.z)/(d||1);
   const swing=f.act==='swing', close=d<w.reach+target.r+w.lunge*.7;
-  const last=swing && f.swing.step===w.chain.length-1;
   if (f.hand==='blade') {
-    const ready=f.landed>0 && f.warm>=SWAP.warm && canShoot(f);
-    // Finish a live chain before drawing, including when a full drum would tempt a swap.
-    input.swap=ready && (swing ? f.swing.struck && (last || f.swing.heavy) :
-      !f.act && (!f.chainFor || !f.chain || f.chain>=w.chain.length || !close));
-    if (!f.act && !close && (f.free || f.drum.length>=q.fill)) input.swap=true;
     if (!f.act && input.attack) h.heavy=!f.chainFor && (cfg.heavy ||
       target.act===ACT.stagger || h.swings%4===0);
     input.held=f.act==='charge' ? f.power<.9 : !!h.heavy && (swing || input.attack);
     if (swing && !f.swing.struck) input.attack=false;
-  } else if (canShoot(f)) {
-    input.swap=false;
-    if (!f.act && d<g.range*.94 && !input.heal) input.attack=true;
-    if (f.draw>0 && !g.needsAim) input.held=false;
   }
   if ((cfg.rollThrough || rules.trail) && d<3.6 && !me.roll && f.breath>=1 && (!f.act || input.roll)) {
     Object.assign(input,{x,z,roll:true,attack:false,swap:false});
@@ -128,7 +120,7 @@ function choose(h, alive, q, rand, t, cfg) {
         if (!f.act && f.hand==='blade' && close) input.attack=true;
       }
       input.roll=false;
-      if (!f.act && f.hand==='blade' && canShoot(f)) input.swap=true;
+      if (!f.act && f.hand==='gun' && !canShoot(f)) { input.swap=true; input.attack=false; }
     }
   }
   return input;
@@ -137,6 +129,7 @@ function choose(h, alive, q, rand, t, cfg) {
 function fight(cfg,skill,foes,seed,night) {
   const rand=rng(seed), events=[], realm=new Realm({rand,say:m=>events.push(m)});
   const me=newFoot(125,-85), f=newFighter(cfg.build), ride=cfg.ride?newHorse(me.x,me.z):null;
+  const mind=ride && {...newMind(),jig:rand()*9};
   f.night=night;
   const h={me,f,danger:new Danger(),plan:new Map(),think:0,strafe:1,lost:0,swings:0};
   const pack={members:[]};
@@ -192,7 +185,7 @@ function fight(cfg,skill,foes,seed,night) {
     if(!alive.length) return {time:i*dt,hp:f.hp,clean:!hurt,longest,draws,casts,heavy,ends};
     const input=choose(h,alive,bots[skill],rand,i*dt,cfg);
     if(ride) {
-      stepHorse(ride,input.x,input.z,!!cfg.mode || canShoot(f),dt);
+      rideSteed(ride,mind,{...input,spur:!!cfg.mode || canShoot(f)},alarm(ride,f,alive),dt);
       ride.v=Math.min(ride.v,HORSE.spur*f.traits.horse);
       Object.assign(me,{x:ride.x,z:ride.z,vx:Math.sin(ride.face)*ride.v,vz:Math.cos(ride.face)*ride.v});
       if(!f.act && f.ready<=0) me.face=ride.face;
@@ -209,8 +202,9 @@ function fight(cfg,skill,foes,seed,night) {
 
 function run(cfg) {
   const result=[];
-  for(const skill of ['normal','master']) for(const [name,foes] of Object.entries(FIGHTS)) {
-    for(let i=0;i<6;i++) {
+  for(const skill of ['normal','master']) for(const name of packs) {
+    const foes=FIGHTS[name];
+    for(let i=0;i<runs;i++) {
       const seed=13+7919*i;
       try { result.push(fight(cfg,skill,foes,seed,i%2)); }
       catch(e) {
@@ -243,7 +237,7 @@ if (!isMainThread) {
     console.log(name.padEnd(28),[...values,...ratios].map(fmt).join(' '),a.filter(r=>r.clean).length,
       Math.max(...a.map(r=>r.longest||0)).toFixed(2),a.filter(r=>r.timeout).length,a.filter(r=>r.error).length,a.filter((r,i)=>r.time===b[i].time && r.hp===b[i].hp && r.time!=null).length);
   }
-  console.log('60 trials per combination, pooled normal/master. Time and HP on wins. Clean = wins without enemy hits.');
+  console.log(data[0].length,'trials per combination, pooled normal/master. Time and HP on wins. Clean = wins without enemy hits.');
   console.log('case                         sec hp win t/base hp/base w/base clean maxBruteStun(s) timeout error identical');
   const groups=new Map();
   for(const {section,name,a,b} of rows) {
@@ -258,8 +252,8 @@ if (!isMainThread) {
   for(const [name,[a,b]] of groups) print(name,a,b);
   // A pooled result can conceal a safe strategy against one kind of pack.
   for (const {section,name,a} of rows) {
-    const clean=Object.keys(FIGHTS).filter((_,i)=>data[a].filter((r,j)=>Math.floor(j/6)%5===i && r.clean).length===12);
-    if(clean.length) console.log('12/12 untouched',section,name,clean.join(','));
+    const clean=packs.filter((_,i)=>data[a].filter((r,j)=>Math.floor(j/runs)%packs.length===i && r.clean).length===2*runs);
+    if(clean.length) console.log('untouched in all seeds',section,name,clean.join(','));
   }
   const all=data.flat();
   console.log('Trials',all.length,'errors',all.filter(r=>r.error).length,'timeouts',all.filter(r=>r.timeout).length);

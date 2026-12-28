@@ -28,10 +28,9 @@ const GLYPHS = {
   skill1: icon('<path d="M12 5v14M9 5h6M9 19h6"/>'),
   skill2: icon('<path d="M9 5v14M15 5v14M6 5h12M6 19h12"/>'),
   heal: icon('<path d="M4.500 15.500 15.500 4.500a2.800 2.800 0 0 1 4 4L8.500 19.500a2.800 2.800 0 0 1-4-4zM9 11l4 4M11 9l4 4M11.500 12.500h.01"/>'),
-  bag: icon('<path d="M5 9h14l1.500 11h-17zM8.500 9V7a3.500 3.500 0 0 1 7 0v2M5 13h14"/>'),
   whistle: icon('<path d="M3 9h11a5.500 5.500 0 1 1-5.300 7L3 13zM14 14.500h.01M15 3v3M19.500 4.500 18 7"/>'),
 };
-const LABELS = { attack: 'Удар', roll: 'Уклонение', swap: 'Сменить оружие', skill1: 'Первый приём', skill2: 'Второй приём', heal: 'Перевязать', whistle: 'Свистнуть', bag: 'Сумка', use: '' };
+const LABELS = { attack: 'Удар', roll: 'Уклонение', swap: 'Сменить оружие', skill1: 'Первый приём', skill2: 'Второй приём', heal: 'Перевязать', whistle: 'Свистнуть', use: '' };
 const COMBAT = ['attack', 'swap', 'skill1', 'skill2', 'heal'];
 
 export function createInput(canvas) {

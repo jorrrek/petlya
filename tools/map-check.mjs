@@ -1,3 +1,4 @@
+import { registerHooks } from 'node:module';
 import { createServer } from 'vite';
 import WebSocket from 'ws';
 import { spawn } from 'node:child_process';
@@ -12,9 +13,9 @@ import { POIS } from '../shared/layout.js';
 import { PLACES, roadDistance } from '../shared/world.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const output = '/private/tmp/claude-501/s/408295852517/scratchpad/map-check/';
+const output = process.argv[2];
 const root = await mkdtemp(join(tmpdir(), 'map-check-'));
-const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 let server, child, socket;
 async function cleanup() {
   socket?.terminate();
@@ -101,12 +102,35 @@ function checkBoxes(boxes) {
   }
 }
 
-try {
-  await mkdir(output, {recursive: true});
+// Use the actual label placement code even on machines without a browser.
+// Test several approximate font widths. Only the Chrome run measures real glyphs.
+async function geometry() {
+  const url = new URL('../client/src/map.js', import.meta.url).href;
+  const hooks = registerHooks({
+    load(id, context, next) {
+      const result = next(id, context);
+      if (id !== url) return result;
+      return { ...result, source: String(result.source).replace(/^import .*\.css';$/gm, '') + '\nexport { layout };' };
+    },
+  });
+  try {
+    const { layout } = await import(url);
+    for (const em of [.5, .55, .6]) {
+      const boxes = layout({ measureText(text) { return {width: parseFloat(this.font.replace('italic ',''))*em*text.length}; } });
+      checkBoxes([...boxes.values()]);
+      console.log(boxes.size, 'names, estimated width', em, 'em');
+    }
+  } finally {
+    hooks.deregister();
+  }
+}
+
+async function browser() {
+  if (output) await mkdir(output, {recursive: true});
   await writeFile(join(root, 'index.html'), html);
   server = await createServer({
     root, configFile: false, cacheDir: join(root, 'cache'), publicDir: false,
-    optimizeDeps: {noDiscovery: true}, server: {host: '127.0.0.1', port: 0, ws: false, watch: null, hmr: false, fs: {allow: [root, project]}},
+    optimizeDeps: {noDiscovery: true}, server: {host: '127.0.0.1', port: 0, ws: false, watch: null, hmr: false, fs: {allow: [root, ...['client/src','shared','node_modules'].map(dir => join(project,dir))]}},
     plugins: [{name: 'survey-test', enforce: 'pre', transform(code, id) {
       if (id === project+'client/src/map.js') return code.replace('return boxes;', 'window.boxes = [...boxes.values()]; return boxes;');
     }}],
@@ -133,7 +157,7 @@ try {
     times.push(ms);
     assert.equal(res, mobile ? 1200 : 2048);
     checkBoxes(boxes);
-    for (const n of [3, POIS.length]) {
+    if (output) for (const n of [3, POIS.length]) {
       await evaluate('show('+n+')');
       const shot = await send('Page.captureScreenshot');
       await writeFile(join(output, width+'x'+height+'-'+(n===3?'three': 'all')+'.png'), Buffer.from(shot.data, 'base64'));
@@ -168,7 +192,17 @@ try {
     assert.equal(await evaluate('map.isOpen'), false);
   }
   assert(times.every(t => t<250), 'Drawing exceeded 250 ms');
-  console.log('Passed', output);
+  console.log('Passed', output ?? '');
+}
+
+try {
+  await geometry();
+  try {
+    await browser();
+  } catch (err) {
+    if (output || !['EPERM','EACCES','ENOENT'].includes(err.code)) throw err;
+    console.warn('Geometry passed. Browser checks skipped:', err.code, err.syscall);
+  }
 } finally {
   await cleanup();
 }

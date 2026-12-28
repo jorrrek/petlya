@@ -1,6 +1,8 @@
 import './map.css';
 import '@fontsource/old-standard-tt/400.css';
 import '@fontsource/old-standard-tt/400-italic.css';
+import { OUT_RUINS, OUT_SITES } from '../../shared/outskirts.js';
+import { RUINS } from '../../shared/ruins.js';
 import { HALF, EDGE, CURSED_Z, ROADS, PLACES, PROPS, BUILDINGS, GRAVES, height, rng, clamp } from '../../shared/world.js';
 import { POIS, CAMPS, DRESSING } from '../../shared/layout.js';
 import { WIRES, FENCES, SIGNS, GIBBETS } from '../../shared/traces.js';
@@ -173,6 +175,22 @@ function survey(c) {
     c.fillRect(-w/2, -d/2, w, d);
     c.restore();
   }
+  c.lineWidth = .9;
+  for (const {x, z, rot = 0, kind} of OUT_RUINS) {
+    const {w, d} = RUINS[kind];
+    c.save();
+    c.translate(x, z);
+    c.rotate(-rot);
+    c.beginPath();
+    // An open outline: whatever stood here stands no more.
+    c.moveTo(w/2, d/4);
+    c.lineTo(w/2, -d/2);
+    c.lineTo(-w/2, -d/2);
+    c.lineTo(-w/2, d/2);
+    c.lineTo(w/6, d/2);
+    c.stroke();
+    c.restore();
+  }
   ornaments(c, random);
 }
 
@@ -333,7 +351,7 @@ function discover(c, p, boxes) {
 }
 
 function marks(c, state, pixels, cache) {
-  const {me, friends, graves} = state;
+  const {me, friends, graves, roamer} = state;
   let i = 0, dirty = false;
   function check(value) {
     if (cache[i] !== value) dirty = true;
@@ -350,6 +368,7 @@ function marks(c, state, pixels, cache) {
   check(friends.length);
   for (const f of friends) { point(f); check(f.name); }
   for (const g of graves) point(g);
+  if (roamer) point(roamer);
   if (!dirty && i === cache.length) return;
   cache.length = i;
   c.clearRect(-HALF, -HALF, size, size);
@@ -366,6 +385,11 @@ function marks(c, state, pixels, cache) {
   c.stroke();
   c.textAlign = 'center';
   c.font = '16px '+serif;
+  if (roamer) {
+    c.fillStyle = '#7a4b12';
+    circle(c, roamer.x/unit, roamer.z/unit, 5, true);
+    c.fillText('Торговец', roamer.x/unit, roamer.z/unit-12);
+  }
   // Keep names clear of the player's arrow and of other allies at the same camp.
   const labels = [], limit = HALF / unit;
   for (const f of friends) {

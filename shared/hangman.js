@@ -66,14 +66,15 @@ export function shapeTouches(s, wind, t0, t1, lx, lz, radius) {
 
 /** weak: how much more a wound there counts. need: how much weight of blows breaks it, for one player. */
 export const PARTS = {
-  legL: { name: 'Левая нога', need: 260, weak: 1 },
-  legR: { name: 'Правая нога', need: 260, weak: 1 },
-  arm: { name: 'Рука', need: 230, weak: 1.25 },
-  gallows: { name: 'Виселица', need: 220, weak: 0.6 },
+  legL: { name: 'Левая нога', need: 560, weak: 1 },
+  legR: { name: 'Правая нога', need: 560, weak: 1 },
+  arm: { name: 'Рука', need: 480, weak: 1.25 },
+  gallows: { name: 'Виселица', need: 500, weak: 0.6 },
   rope: { weak: 0 },
-  head: { name: 'Голова', need: 420, weak: 1.6 },
+  head: { name: 'Голова', need: 900, weak: 1.6 },
   chest: { weak: 0.75 },
 };
+const LOST = 0.03; // of his whole health goes with a part that comes off
 const lies = (o) => { const s = HANGMAN.strikes[o.act - ACT.strike]; return s?.lies && o.t > o.wind + 0.3 && o.t < o.wind + s.cut + s.rest - 0.9; };
 const stuck = (o) => { const s = HANGMAN.strikes[o.act - ACT.strike]; return s?.stuck && o.t > o.wind + s.cut * 0.8 && o.t < o.wind + s.cut + s.rest * 0.8; };
 export const kneels = (o) => o.act === ACT.stagger;
@@ -158,8 +159,8 @@ export class HangmanMind {
   wait(p, dt) {
     const { realm, f } = this;
     const home = Math.hypot(f.x - HILL.x, f.z - HILL.z);
-    if (home > 1.5) { realm.headFor(f, HILL.x, HILL.z, 2.6, dt); realm.face(f, HILL, 1.4, dt); } else realm.move(f, 0, 0, dt);
-    if (!p || Math.hypot(p.x - f.x, p.z - f.z) > (home > 1.5 ? 15 : 21)) return;
+    if (home > 1.5) { realm.headFor(f, HILL.x, HILL.z, 3.4, dt); realm.face(f, HILL, 1.4, dt); } else realm.move(f, 0, 0, dt);
+    if (!p || Math.hypot(p.x - f.x, p.z - f.z) > (home > 1.5 ? 16 : 25)) return; // whoever waits at the bell is close enough
     this.ready = true;
     f.max = HANGMAN.hp * (1 + 0.6 * (this.crowd - 1));
     f.hp = f.max;
@@ -274,6 +275,8 @@ export class HangmanMind {
   }
   hang(dt) {
     const { f, realm } = this, p = realm.players.get(this.hung);
+    // He turns to show his catch to everybody, and never hides it behind his own back.
+    if (f.t > 0.4) realm.face(f, { x: f.x, z: f.z + 9 }, 1.7, dt);
     if (!p || p.down || f.t > 5.2) { this.free(); realm.begin(f, ACT.none); f.pause = 0.9; }
   }
   /** shot: a bullet did it, and the beam springs back into his face. */
@@ -297,12 +300,13 @@ export class HangmanMind {
     const { realm, f } = this, spec = PARTS[part] ?? PARTS.chest, open = kneels(f) || lies(f);
     if (by) this.threat.set(by.id, (this.threat.get(by.id) ?? 0) + dmg);
     if (this.hung && by?.id !== this.hung) { if (part === 'rope') this.free(true); else if ((this.grip -= poise) <= 0) this.free(); }
+    let torn = 0;
     if (part in this.parts && !this.broken[part] && f.act !== ACT.tear) {
       const need = spec.need * (1 + 0.6 * (this.crowd - 1)) * (this.grown[part] ?? 1);
       this.parts[part] = Math.max(0, this.parts[part] - (poise * (open ? 1.5 : 1)) / need);
-      if (this.parts[part] <= 0) this.breaks(part);
+      if (this.parts[part] <= 0) { this.breaks(part); torn = f.max * LOST; }
     }
-    return dmg * spec.weak * (open ? 1.35 : 1);
+    return dmg * spec.weak * (open ? 1.35 : 1) + torn;
   }
 
   breaks(part) {

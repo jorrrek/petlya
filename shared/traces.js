@@ -1,4 +1,6 @@
 import { CURSED_BONES, CURSED_FENCES, CURSED_GIBBETS, CURSED_SIGNS, CURSED_WIRES } from './cursed.js';
+import { OUT_BONES, OUT_FENCES, OUT_GIBBETS, OUT_SIGNS } from './outskirts.js';
+import { WAY_BONES, WAY_FENCES, WAY_SIGNS, WAY_SOLID } from './wayside.js';
 
 // The western shoulder carries the trunk past the fork to two ruined poles at the border.
 export const WIRES = [
@@ -458,16 +460,22 @@ export const SOLID = [
   [-8.5, 117, 0.3], [-8.4, 117.8, 0.3],
 ].map(([x, z, r]) => ({ x, z, r }));
 
-// The Cursed Lands bring their own; their fences are turned into standing timber here.
+// The Cursed Lands and the outskirts bring their own; their fences are turned into standing timber here.
 WIRES.push(...CURSED_WIRES);
-FENCES.push(...CURSED_FENCES);
-SIGNS.push(...CURSED_SIGNS);
-GIBBETS.push(...CURSED_GIBBETS);
-BONES.push(...CURSED_BONES);
-for (const { points } of CURSED_FENCES) {
+FENCES.push(...CURSED_FENCES, ...OUT_FENCES);
+SIGNS.push(...CURSED_SIGNS, ...OUT_SIGNS);
+GIBBETS.push(...CURSED_GIBBETS, ...OUT_GIBBETS);
+BONES.push(...CURSED_BONES, ...OUT_BONES);
+for (const { points } of [...CURSED_FENCES, ...OUT_FENCES]) {
   points.forEach(([x, z], i) => {
     const [nx, nz] = points[i + 1] ?? [x, z], n = Math.max(1, Math.ceil(Math.hypot(nx - x, nz - z) / 0.8));
     for (let k = 0; k < n; k++) SOLID.push({ x: x + ((nx - x) * k) / n, z: z + ((nz - z) * k) / n, r: 0.3 });
   });
 }
-for (const [list, r] of [[CURSED_WIRES.flatMap((w) => w.posts), 0.22], [CURSED_SIGNS, 0.2], [CURSED_GIBBETS, 0.35]]) for (const { x, z } of list) SOLID.push({ x, z, r });
+for (const [list, r] of [[CURSED_WIRES.flatMap((w) => w.posts), 0.22], [[...CURSED_SIGNS, ...OUT_SIGNS], 0.2], [[...CURSED_GIBBETS, ...OUT_GIBBETS], 0.35]]) for (const { x, z } of list) SOLID.push({ x, z, r });
+
+// Small scenes between the places.
+FENCES.push(...WAY_FENCES);
+SIGNS.push(...WAY_SIGNS);
+BONES.push(...WAY_BONES);
+SOLID.unshift(...WAY_SOLID);

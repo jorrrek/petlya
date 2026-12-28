@@ -1,12 +1,13 @@
 // Fills the county with enemies around the people in it, and clears it behind them.
 import { SPAWNS } from '../shared/layout.js';
 import { TRAILS } from '../shared/trails.js';
-import { ACT } from '../shared/foes.js';
+import { ACT, ELITE } from '../shared/foes.js';
 import { HILL } from '../shared/hangman.js';
-import { DAY_LENGTH, EDGE, PLACES, clamp, nightness } from '../shared/world.js';
+import { CURSED_Z, DAY_LENGTH, EDGE, PLACES, clamp, nightness } from '../shared/world.js';
 
 const NEAR = 85, HIDDEN = 40, FAR = 125; // appears inside NEAR but never closer than HIDDEN; forgotten beyond FAR
 const REST = [240, 380]; // seconds until a cleared place is taken again
+const QUIET = [9, 22], HUNT = [100, 170]; // seconds alone before somebody comes along; between two hunts after a marked one
 const BOSS_REST = 180; // seconds after his death
 const pick = (r, [a, b]) => a + Math.floor(r() * (b - a + 1));
 
@@ -61,10 +62,37 @@ export class Wild {
     const people = [...this.realm.players.values()], night = nightness((clock / DAY_LENGTH) % 1) > 0.5;
     const gap = (p) => people.reduce((d, o) => Math.min(d, Math.hypot(o.x - p.x, o.z - p.z)), Infinity);
     this.hill(gap, night);
+    for (const p of people) this.company(p, people, night);
+    this.spots = this.spots.filter((s) => !s.passing || s.pack);
     for (const s of this.spots) {
       if (s.pack) this.tend(s, gap, night);
       else if (this.realm.now >= s.free && (s.when === 'any' || (s.when === 'night') === night)) this.fill(s, gap);
     }
+  }
+
+  /** The county is never empty: whoever has been alone for a while meets somebody who was going his way. */
+  company(p, people, night) {
+    const { realm } = this, town = Math.hypot(p.x - PLACES.town.x, p.z - PLACES.town.z), mood = (p.quiet ??= { left: 6, hunt: 60 });
+    if (p.down || town < 90 || Math.hypot(p.x - HILL.x, p.z - HILL.z) < 60) { mood.left = Math.max(mood.left, 5); return; }
+    const near = [...realm.foes.values()].some((f) => f.act !== ACT.dead && Math.hypot(f.x - p.x, f.z - p.z) < 46);
+    if (!near) mood.left -= 0.5;
+    if (p.hunted) mood.hunt -= 0.5;
+    const hunts = p.hunted && mood.hunt <= 0;
+    if (!hunts && mood.left > 0) return;
+    const speed = Math.hypot(p.vx, p.vz), ahead = speed > 2 ? Math.atan2(p.vx, p.vz) : this.rand() * 6.28;
+    for (let i = 0; i < 8; i++) {
+      const a = ahead + (this.rand() - 0.5) * (speed > 2 ? 1.9 : 6.28), far = 46 + this.rand() * 16 + speed * 0.6, x = p.x + Math.sin(a) * far, z = p.z + Math.cos(a) * far;
+      if (Math.max(Math.abs(x), Math.abs(z)) > EDGE - 8 || Math.hypot(x - PLACES.town.x, z - PLACES.town.z) < 79 || people.some((q) => Math.hypot(q.x - x, q.z - z) < HIDDEN + 4)) continue;
+      const cursed = z < CURSED_Z, roll = this.rand(), kind = hunts ? 'bandits' : night || cursed ? (roll < 0.65 ? 'dead' : 'coyotes') : roll < 0.55 ? 'bandits' : 'coyotes';
+      const s = { id: 'passing', passing: true, kind, x, z, r: 3, count: hunts ? [3, 4] : [2, 4], when: 'any', at: { x, z }, pack: null, free: 0 };
+      // They walk through the place where he is now, and on.
+      this.gather(s, { points: [[x, z], [p.x + (this.rand() - 0.5) * 10, p.z + (this.rand() - 0.5) * 10], [clamp(p.x - Math.sin(a) * 60, 9 - EDGE, EDGE - 9), clamp(p.z - Math.cos(a) * 60, 9 - EDGE, EDGE - 9)]], loop: false, brisk: true }, 0, 1);
+      if (hunts) for (const f of s.pack.members) Object.assign(f, { hunts: true, target: p.id });
+      this.spots.push(s);
+      break;
+    }
+    mood.left = QUIET[0] + this.rand() * (QUIET[1] - QUIET[0]);
+    if (hunts) mood.hunt = HUNT[0] + this.rand() * (HUNT[1] - HUNT[0]);
   }
 
   tend(s, gap, night) {
@@ -84,12 +112,17 @@ export class Wild {
     const n = s.trail?.points.length, start = n ? Math.floor(this.rand() * n) : 0;
     const at = s.trail ? { x: s.trail.points[start][0], z: s.trail.points[start][1] } : s;
     const d = gap(at);
-    if (d > NEAR || d < HIDDEN || Math.hypot(at.x - PLACES.town.x, at.z - PLACES.town.z) < 60) return;
-    const pack = { members: [], trail: s.trail ? { points: s.trail.points, loop: s.trail.loop, at: start, way: this.rand() < 0.5 ? 1 : -1 } : null };
+    if (d > NEAR || d < HIDDEN + (s.trail ? 3 : s.r * 0.8) || Math.hypot(at.x - PLACES.town.x, at.z - PLACES.town.z) < 60) return;
+    this.gather(s, s.trail, start, this.rand() < 0.5 ? 1 : -1, at);
+  }
+
+  /** Puts a group on the ground, standing or walking along a trail. One in a dozen is somebody people tell stories about. */
+  gather(s, trail, start, way, at = s) {
+    const pack = { members: [], trail: trail ? { points: trail.points, loop: trail.loop, brisk: trail.brisk, at: start, way } : null };
     for (const kind of GROUPS[s.kind](pick(this.rand, s.count))) {
-      const a = this.rand() * 6.28, r = s.trail ? this.rand() * 3 : s.r * (0.2 + 0.6 * this.rand());
-      const f = this.realm.spawn(kind, at.x + Math.sin(a) * r, at.z + Math.cos(a) * r, pack);
-      if (s.trail && f.hidden) { f.hidden = false; f.act = ACT.none; } // a procession is already on its feet
+      const a = this.rand() * 6.28, r = trail ? this.rand() * 3 : s.r * (0.2 + 0.6 * this.rand());
+      const f = this.realm.spawn(kind, at.x + Math.sin(a) * r, at.z + Math.cos(a) * r, pack, { elite: !pack.members.some((o) => o.elite) && this.rand() < ELITE.chance * (at.z < CURSED_Z ? 1.8 : 1) * (kind === 'brute' ? 0.6 : 1) });
+      if (trail && f.hidden) { f.hidden = false; f.act = ACT.none; } // a procession is already on its feet
     }
     s.pack = pack;
   }

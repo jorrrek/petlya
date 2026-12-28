@@ -138,7 +138,7 @@ async function makePage(send, listen, { width = 1280, height = 720, dpr = 1, tou
     /** Opens the game, passes the title screen and waits for window.game. */
     async join(url, { name = 'Тест', body = 'm' } = {}) {
       await page.goto(url + '#dev');
-      await page.waitFor(`document.querySelector('.title button') && !document.querySelector('.title button').disabled`, 40000);
+      await page.waitFor(`document.querySelector('.title form button') && !document.querySelector('.title form button').disabled`, 40000);
       await page.evaluate((n, b) => { const f = document.querySelector('.title form'); f.elements.name.value = n; f.elements.body.value = b; f.requestSubmit(); }, name, body);
       await page.waitFor('window.game', 20000);
       await sleep(1200);

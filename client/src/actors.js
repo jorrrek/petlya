@@ -375,7 +375,7 @@ export class Horse {
     this.group.add(root);
     this.bones = bones;
     this.anim = new Layers(root, models.horse.clips);
-    for (const n of ['Idle', 'Idle_2', 'Eating', 'Walk', 'Gallop']) this.anim.gait(n);
+    for (const n of ['Idle', 'Idle_2', 'Idle_Headlow', 'Eating', 'Walk', 'Gallop']) this.anim.gait(n);
     this.mood = 'Idle';
     this.patience = 5;
     this.pitch = 0;
@@ -398,7 +398,7 @@ export class Horse {
     const { base } = this.anim, v = h.v, idle = 1 - smooth(0.15, 1.1, v), gallop = smooth(2.4, 5, v);
     if ((this.patience -= dt) < 0) {
       this.patience = 4 + Math.random() * 7;
-      this.mood = ['Idle', 'Idle_2', 'Eating'][(Math.random() * 3) | 0];
+      this.mood = h.tired ? 'Idle_Headlow' : ['Idle', 'Idle_2', 'Eating'][(Math.random() * 3) | 0];
     }
     const pace = v < HORSE.gallop ? 0.62 + 0.5 * (v / HORSE.gallop) : 1.12 + (v - HORSE.gallop) * 0.045;
     base.Walk.parts[0].setEffectiveTimeScale(Math.max(0.6, v / 1.75));
@@ -414,7 +414,11 @@ export class Horse {
     // Stand on the slope, lean into turns, sit back on the haunches in a skid.
     const s = Math.sin(h.face), c = Math.cos(h.face), y = ground(h.x, h.z);
     const slope = Math.atan2(ground(h.x + s, h.z + c) - ground(h.x - s, h.z - c), 2);
-    this.pitch += ((h.skid ? -0.2 : 0) - slope - this.pitch) * ease(9, dt);
+    // Up on the hind legs the weight goes back at once and comes down with a stamp.
+    const up = h.rear > 0 ? Math.sin(Math.PI * Math.min(1, (0.95 - h.rear) / 0.95)) : 0;
+    this.pitch += ((h.skid ? -0.2 : 0) - 0.95 * up - slope - this.pitch) * ease(up ? 16 : 9, dt);
+    if (this.up > 0 && !(h.rear > 0)) this.onHoof?.(h, !this.horse.visible, 1.35);
+    this.up = h.rear;
     const air = mountAir(h);
     // Both saddles follow the same arc. Gallop_Jump supplies part of the lift in the horse rig.
     const arc = 4 * air * (1 - air), paw = !this.horse.visible;

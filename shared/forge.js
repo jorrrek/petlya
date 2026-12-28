@@ -9,16 +9,20 @@ export const BAG = 12;
 export const PRICE = { reforge: { ash: 5 }, graft: { ash: 10, brand: 1 } };
 export const AURAS = ['embers', 'drip', 'moths', 'whisper', 'frost', 'flies', 'ash', 'chain', 'feathers', 'eyes', 'lantern', 'hair'];
 const METALS = ['iron', 'iron', 'iron', 'brass', 'bone', 'black'];
-const LIMIT = { power: [0.85, 1.25], rule: [0.6, 1.25] };
+const LIMIT = { power: [0.85, 1.2], rule: [0.4, 1.2] };
 
 const pick = (r, list) => list[Math.floor(r() * list.length)];
 const between = (r, a, b) => a + (b - a) * r();
 const two = (v) => Math.round(v * 100) / 100;
 export const handOf = (item) => (item.type in BLADES ? 'blade' : 'gun');
 
-/** 1 a plain thing, 2 with a rule, 3 rare and often cursed, 4 what people kill each other for. luck shifts the odds. */
+/**
+ * 1 a plain thing, 2 with a rule, 3 rare and often cursed, 4 what people kill each other for.
+ * luck shifts the odds: 0 for somebody new (six out of seven finds are plain), about 2 after a long road, more for the big ones.
+ * A better thing is a stranger thing, not a stronger one: the damage hardly grows, so nobody ends up killing everything with one blow.
+ */
 export function rankOf(r, luck = 0) {
-  const odds = [50 * 0.6 ** luck, 34, 13 * 1.45 ** luck, 1.6 * 1.9 ** luck];
+  const odds = [86 * 0.68 ** luck, 12.5 * 1.12 ** luck, 1.5 * 1.7 ** luck, 0.12 * 2.1 ** luck];
   let at = r() * odds.reduce((a, b) => a + b);
   return odds.findIndex((w) => (at -= w) < 0) + 1 || 1;
 }
@@ -31,15 +35,15 @@ const allowed = (type) => Object.keys(RULES).filter((id) => RULES[id].hand === (
  */
 export function makeItem(r, { id, rank = 1, hand = null, type = null, from = 'chest', place = '', day = 1, owner = '' }) {
   type ??= pick(r, Object.keys(hand === 'gun' || (!hand && r() < 0.5) ? GUNS : BLADES));
-  const el = rank > 1 || r() < 0.45 ? pick(r, ELEMENTS) : null, rules = [], pool = allowed(type);
-  for (let i = [0, 0, 1, 1, 2][rank]; i > 0; i--) rules.push({ id: pool.splice(Math.floor(r() * pool.length), 1)[0], k: two(rank === 2 ? between(r, 0.8, 1) : between(r, 0.92, 1.12)) });
+  const el = rank > 1 || r() < 0.3 ? pick(r, ELEMENTS) : null, rules = [], pool = allowed(type);
+  for (let i = [0, 0, 1, 1, 2][rank]; i > 0; i--) rules.push({ id: pool.splice(Math.floor(r() * pool.length), 1)[0], k: two(rank === 2 ? between(r, 0.5, 0.85) : between(r, 0.8, 1.1)) });
   const own = Object.keys(CURSES).filter((c) => !CURSES[c].hand || CURSES[c].hand === (type in BLADES ? 'blade' : 'gun'));
   const pasts = PASTS.filter((p) => !p.types || p.types.includes(type));
   return {
     id, type, el, rank, rules,
     curse: r() < [0, 0, 0.12, 0.55, 1][rank] ? pick(r, own) : null,
     aura: rank > 1 ? pick(r, AURAS) : null,
-    power: two(between(r, 0.9, 1.04) + rank * 0.02),
+    power: two(between(r, 0.88, 0.98) + rank * 0.03),
     nick: pick(r, el && r() < 0.3 ? ELEMENT_NICKS[el] : NICKS[type]),
     make: pick(r, KINDS_RU[type]),
     parts: Object.fromEntries(['barrel', 'drum', 'grip', 'hammer', 'extra', 'stock', 'blade', 'guard'].map((p) => [p, Math.floor(r() * 12)])),
@@ -50,8 +54,8 @@ export function makeItem(r, { id, rank = 1, hand = null, type = null, from = 'ch
 
 /** What is always there, however often one dies. It cannot be sold, lost or given away. */
 export const rusty = () => ({
-  blade: { id: 'rust-blade', type: 'sabre', el: null, rank: 0, rules: [], curse: null, aura: null, power: 1, nick: 'Ничья', make: 'Ржавая сабля', parts: {}, metal: 'iron', wear: 1, story: { from: 'Лежала рядом, когда ты очнулся.', past: null, kills: 0, owners: [] } },
-  gun: { id: 'rust-gun', type: 'revolver', el: null, rank: 0, rules: [], curse: null, aura: null, power: 1, nick: 'Осечка', make: 'Ржавый револьвер', parts: {}, metal: 'iron', wear: 1, story: { from: 'Лежал рядом, когда ты очнулся.', past: null, kills: 0, owners: [] } },
+  blade: { id: 'rust-blade', type: 'sabre', el: null, rank: 0, rules: [], curse: null, aura: null, power: 0.85, nick: 'Ничья', make: 'Ржавая сабля', parts: {}, metal: 'iron', wear: 1, story: { from: 'Лежала рядом, когда ты очнулся.', past: null, kills: 0, owners: [] } },
+  gun: { id: 'rust-gun', type: 'revolver', el: null, rank: 0, rules: [], curse: null, aura: null, power: 0.85, nick: 'Осечка', make: 'Ржавый револьвер', parts: {}, metal: 'iron', wear: 1, story: { from: 'Лежал рядом, когда ты очнулся.', past: null, kills: 0, owners: [] } },
 });
 export const isRust = (item) => item.rank === 0;
 
@@ -92,10 +96,10 @@ const TYPES = {
   sabre: 'Ровный клинок: и по толпе, и один на один.',
   axe: 'Медленно и тяжело. Ломает стойку.',
   greatsword: 'Размашистый и длинный. Каждый удар готовь заранее.',
-  revolver: 'Держи кнопку: точный выстрел сильнее почти вдвое.',
-  pistols: 'Частая стрельба на бегу. Держи кнопку.',
-  sawnoff: 'Чем ближе, тем страшнее. Толкает тебя назад.',
-  musket: 'Весь барабан одним выстрелом, насквозь.',
+  revolver: 'Барабан на шесть. Держи кнопку: точный выстрел сильнее почти вдвое.',
+  pistols: 'Две обоймы по пять. Держи кнопку и беги.',
+  sawnoff: 'Два ствола, два выстрела. Чем ближе, тем страшнее, и толкает тебя назад.',
+  musket: 'Одна пуля, зато насквозь. Долго заряжать: клинком быстрее.',
 };
 const EL = { fire: 'Огонь', rot: 'Гниль', storm: 'Буря', blood: 'Кровь' };
 const MARKS = { fire: 'жжёт', rot: 'травит и замедляет', storm: 'расшатывает стойку', blood: 'открывает кровь' };
@@ -106,8 +110,9 @@ export function describe(item) {
   const lines = [], add = (tone, text) => text && lines.push({ tone, text }), off = Math.round((item.power - 1) * 100);
   add('stat', TYPES[item.type]);
   if (off) add('stat', `${off > 0 ? '+' : '−'}${Math.abs(off)}% к урону`);
-  if (item.el && handOf(item) === 'blade') add('stat', `Метка ${MARKS[item.el]}. Патроны берут ту же стихию.`);
+  if (item.el && handOf(item) === 'blade') add('stat', `Метка ${MARKS[item.el]}. Стволом другой стихии её можно взорвать.`);
   if (item.el && handOf(item) === 'gun') {
+    add('stat', `Метка ${MARKS[item.el]}. Клинком другой стихии её можно взорвать.`);
     // What this barrel does to marks of the other elements.
     add('stat', `Чужая метка даёт: ${ELEMENTS.filter((e) => e !== item.el).map((e) => `${EL[e].toLowerCase()} — ${KIND[reactionOf(e, item.el).kind]}`).join(', ')}.`);
   }

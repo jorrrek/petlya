@@ -1,14 +1,17 @@
 // Your own body: turns presses into the rules of fighter.js, and what the rules say into picture, sound and news for the others.
 import * as THREE from 'three';
-import { BLADES, GUNS, HEAL } from '../../shared/arsenal.js';
+import { BLADES, GUNS, HEAL, QUICK } from '../../shared/arsenal.js';
 import { Danger } from '../../shared/danger.js';
-import { killed } from '../../shared/charms.js';
-import { ceiling, dress, hangUp, letDown, newFighter, stepFighter } from '../../shared/fighter.js';
+import { killed, pace } from '../../shared/charms.js';
+import { MERCY } from '../../shared/mercy.js';
+import { ceiling, dress, hangUp, letDown, newFighter, raised, reacted, stepFighter, takeBlow } from '../../shared/fighter.js';
 import { BELL, partHit } from '../../shared/hangman.js';
 import { SKILLS } from '../../shared/skills.js';
-import { FOOT, HORSE, callHorse, jumpMount, newFoot, newHorse, startRoll, stepHorse, wrap } from '../../shared/move.js';
+import { FOOT, HORSE, callHorse, jumpMount, newFoot, newHorse, startRoll, wrap } from '../../shared/move.js';
 import { Guide } from '../../shared/nav.js';
-import { EDGE, PLACES, clamp, collide } from '../../shared/world.js';
+import { idleSteed, newMind, rideSteed } from '../../shared/steed.js';
+import { ACT } from '../../shared/act.js';
+import { CURSED_Z, EDGE, PLACES, clamp, collide } from '../../shared/world.js';
 import { ELEMENTS } from './fx.js';
 import { HERO_LIGHT, Person } from './actors.js';
 import { arm } from './outfit.js';
@@ -16,12 +19,13 @@ import { arm } from './outfit.js';
 const GUN_NAMES = { revolver: 'Револьвер', pistols: 'Пара', sawnoff: 'Обрез', musket: 'Мушкет' };
 const HEIGHT = 1.75, SADDLE = 2.5; // how high the head is, for blades that pass above it
 const NOTHING = { x: 0, z: 0 };
+const SCARY = { coyote: 0.7, gunman: 0.4, cutter: 0.6, dead: 1, brute: 1.7, hangman: 2.8 }; // to a horse
 const A = new THREE.Vector3(), B = new THREE.Vector3();
 
 /** game: { kit, scene, sex, build, input, audio, fx, ui, net, foes, eye, motes, height, horse, dust } */
 export function createPlayer(game) {
   const { kit, scene, input, audio, fx, ui, foes, eye, motes, height, horse } = game;
-  const me = newFoot(PLACES.town.x, PLACES.town.z), steed = newHorse(PLACES.town.x + 3, PLACES.town.z), guide = new Guide(HORSE.radius + 0.05);
+  const me = newFoot(PLACES.town.x, PLACES.town.z), steed = newHorse(PLACES.town.x + 3, PLACES.town.z), guide = new Guide(HORSE.radius + 0.05), mind = newMind(), pasture = { x: steed.x, z: steed.z }, threats = [];
   const hero = new Person(kit[game.sex === 'f' ? 'heroF' : 'heroM'].scene, kit.human, HERO_LIGHT), danger = new Danger(), f = newFighter(game.build);
   let gear = arm(hero, game.build, game.auras);
   scene.add(hero.group, horse.group);
@@ -44,14 +48,18 @@ export function createPlayer(game) {
     },
     held(e) { hero.hold(e.move); },
     charge(e) { hero.hold(e.move); game.net.deed('charge', e.move); },
-    load(e) { for (let i = 0; i < e.n; i++) after(0.05 + i * 0.07, () => audio.load()); },
+    load(e) { for (let i = 0; i < Math.min(e.n, 6); i++) after(0.05 + i * 0.07, () => audio.load({ near: e.hot ? 1 : 0.45 })); },
+    reload({ time }) { hero.play('Pistol_Reload', 0, 1.67, time, { fade: 0.12, legs: 0 }); audio.draw(); game.net.deed('reload', time); },
+    snap() { hero.play('Pistol_Reload', 1.4, 1.67, 0.12, { fade: 0.04, out: 0.1, legs: 0 }); audio.sharp(); audio.draw(); eye.punch(0.8); },
+    fumble() { audio.thud({ near: 0.4 }); },
     hit(e) {
+      if (e.foe.rival) return duel(e);
       const foe = foes.get(e.foe.id);
       if (!foe) return;
       const part = foe.boss ? partHit(e.foe, e.hit, e.dx, e.dz, foe.boss.broken) : undefined;
       if (e.hit.by === 'charm') return smitten(foe, e, part);
-      const blade = e.hit.by === 'blade', w = blade ? BLADES[f.build.blade.type] : null, el = blade ? f.build.blade.el : e.hit.el, heavy = blade ? e.hit.charge !== null : e.hit.aimed || e.hit.rounds > 1;
-      const power = blade ? (w.stop / 0.1) * (heavy ? 1.4 : 1) : 0.35 + 0.12 * e.hit.rounds + (heavy ? 0.4 : 0);
+      const blade = e.hit.by === 'blade', w = blade ? BLADES[f.build.blade.type] : null, g = GUNS[f.build.gun.type], el = f.build[e.hit.by].el, heavy = blade ? e.hit.charge !== null : e.hit.aimed || !!g.heavy;
+      const power = blade ? (w.stop / 0.1) * (heavy ? 1.4 : 1) : 0.4 + (e.hit.hot ? 0.15 : 0) + (heavy ? 0.4 : 0) + (g.heavy ? 0.4 : 0);
       const at = part ? spotOn(foe, part, e) : { x: foe.x - e.dx * foe.k.r * 0.7, y: height(foe.x, foe.z) + Math.min(foe.k.h * 0.62, 1.5), z: foe.z - e.dz * foe.k.r * 0.7 };
       // A blade draws blood sideways, along its own path.
       const dx = e.dx - e.dz * 0.7 * e.side, dz = e.dz + e.dx * 0.7 * e.side, l = Math.hypot(dx, dz);
@@ -92,9 +100,11 @@ export function createPlayer(game) {
     drink({ x, z }) { fx.blood({ x, y: height(x, z) + 1.2, z, dx: me.x - x, dz: me.z - z, power: 0.4 }); audio.heal({ near: 0.5 }); },
     toll() { ui.sting({ dx: 0, dz: 0, power: 0.35 }); audio.heart(0.9); },
     free() { audio.steady(); },
+    doom({ time }) { ui.say(`Отсрочка: убей за ${time} секунд`); audio.down(); eye.shake(0.6); },
+    spared() { ui.say('Ещё нет'); audio.sharp(); eye.punch(1); },
     steady() { audio.steady(); eye.punch(0.5); },
     shot(e) {
-      const g = GUNS[e.type], from = hero.tip('gun', gear.gun.tip, A), size = { revolver: 1, pistols: 0.7, sawnoff: 2, musket: 2.6 }[e.type] * (e.aimed ? 1.3 : 1), element = e.el ?? 'plain';
+      const g = GUNS[e.type], from = hero.tip('gun', gear.gun.tip, A), size = { revolver: 1, pistols: 0.7, sawnoff: 2, musket: 2.6 }[e.type] * (e.aimed ? 1.3 : 1) * (e.hot ? 1.2 : 0.85), element = e.hot ? e.el ?? 'fire' : 'plain';
       const p = { x: from.x, y: from.y, z: from.z };
       fx.muzzle({ ...p, dx: e.dx, dz: e.dz, size, element });
       const lines = g.cone ? [-0.24, -0.12, 0, 0.12, 0.24] : [0];
@@ -162,6 +172,26 @@ export function createPlayer(game) {
     },
     whizz({ side }) { audio.whizz({ near: 1 - side / 2 }); },
   };
+  /** A blow at another player. What it does to him he will decide himself. */
+  function duel(e) {
+    const { x, y, z } = e.foe.rival.hero.group.position, blade = e.hit.by === 'blade', at = { x, y: y + 1.2, z };
+    fx.blood({ ...at, dx: e.dx, dz: e.dz, power: 0.7 });
+    e.foe.rival.hero.shove(e.dx, e.dz, 5);
+    audio.hit({ type: blade ? f.build.blade.type : 'knife', heavy: e.hit.charge != null || e.hit.aimed ? 1 : 0, on: 'flesh' });
+    if (blade) eye.kick(e.dx, e.dz, 0.1);
+    game.net.send({ t: 'strike', id: e.foe.rival.id, h: e.hit, dx: e.dx, dz: e.dz });
+  }
+  /** People one may strike: strangers, and only beyond the line where the law ends. */
+  function rivals() {
+    const list = [];
+    if (me.z >= CURSED_Z) return list;
+    for (const o of game.crowd.all.values()) {
+      const p = o.hero.group.position;
+      if (!o.hero.group.visible || o.hero.fallen || p.z >= CURSED_Z || game.allied(o.id)) continue;
+      list.push(Object.assign(o.target ?? (o.target = {}), { id: `p${o.id}`, rival: o, x: p.x, z: p.z, r: 0.42, face: o.hero.group.rotation.y, act: 0, hp: 1, max: 1, mark: null }));
+    }
+    return list;
+  }
   /** The point of a big body that was struck, on the side of whoever struck. */
   function spotOn(foe, part, e) {
     const p = foe.boss.point(part, B);
@@ -177,6 +207,18 @@ export function createPlayer(game) {
   const emit = (type, e = {}) => HANDLERS[type]?.(e);
 
   // ---------- the horse ----------
+
+  /** Whatever a horse would rather keep away from. */
+  function alarm() {
+    threats.length = 0;
+    for (const o of foes.all.values()) if (!o.hidden && !o.dead && o.act !== ACT.dead && Math.hypot(o.x - steed.x, o.z - steed.z) < 18) threats.push({ x: o.x, z: o.z, k: SCARY[o.kind] * (o.act >= ACT.strike ? 1.6 : o.awake ? 1 : 0.5) });
+    return { threats, brave: f.traits.curses.has('shy') ? 0.45 : 1 };
+  }
+  const STEED = {
+    rear() { audio.neigh(); eye.shake(0.25); game.net.deed('rear'); },
+    jump() { audio.cloth?.({ near: 0.5 }); },
+    blown() { ui.say(game.loot.own?.mount === 'raccoon' ? 'Полоскун выдохся.' : 'Конь выдохся.'); audio.breath(); },
+  };
 
   function whistle() {
     audio.whistle({ near: 1 });
@@ -202,6 +244,7 @@ export function createPlayer(game) {
     const run = Math.hypot(me.vx, me.vz), pushing = Math.hypot(input.move.x, input.move.z) > 0.3;
     if (run > 2 && Math.abs(wrap(Math.atan2(me.vx, me.vz) - steed.face)) > 1.4) steed.face = Math.atan2(me.vx, me.vz);
     steed.v = pushing ? Math.max(run, Math.min(steed.v, 9)) : Math.min(steed.v, 2.5);
+    Object.assign(mind, { gait: pushing ? 2 : 0, way: steed.face, held: 0, loose: 0, rear: 0, veer: 0 });
     f.act = f.act === 'down' ? 'down' : null;
     hero.stop();
     hero.mount();
@@ -216,6 +259,7 @@ export function createPlayer(game) {
     me.z = steed.z + Math.cos(side) * 1.25;
     collide(me, FOOT.radius);
     me.roll = me.rest = 0;
+    Object.assign(pasture, { x: me.x, z: me.z });
     hero.group.rotation.set(0, me.face, 0);
   }
   /** Thrown off: the horse bolts a little and comes back by itself. */
@@ -247,12 +291,13 @@ export function createPlayer(game) {
   }
 
   function control(dt) {
-    const { x, z } = input.move, down = f.act === 'down', targets = foes.targets(), aim = pointing(dt);
+    const { x, z } = input.move, down = f.act === 'down', targets = [...foes.targets(), ...rivals()], aim = pointing(dt);
     if (input.take('whistle') && !down) {
       if (mode === 'riding' && game.loot.own?.mount === 'raccoon') game.loot.market.grab();
       else whistle();
     }
     const roll = input.take('roll'), use = input.take('use');
+    if (help(dt)) return;
     const mounted = mode === 'riding';
     input.setJump(mounted);
     if (mounted && roll && !down && f.act !== 'hurt' && f.act !== 'hung') jumpMount(steed);
@@ -263,7 +308,10 @@ export function createPlayer(game) {
     if (mode === 'foot') {
       stepFighter(f, me, intent, targets, dt, emit);
       const v = Math.hypot(me.vx, me.vz), gap = Math.hypot(steed.x - me.x, steed.z - me.z);
-      if (called > 0) { callHorse(steed, me, guide, dt); called -= gap < 4 && v < 1 ? dt * 2 : gap < 5 ? dt * 0.5 : dt * 0.25; } else stepHorse(steed, 0, 0, false, dt);
+      if (called > 0) { callHorse(steed, me, guide, dt); called -= gap < 4 && v < 1 ? dt * 2 : gap < 5 ? dt * 0.5 : dt * 0.25; Object.assign(pasture, { x: me.x, z: me.z }); } else {
+        if (gap < 45) Object.assign(pasture, { x: me.x, z: me.z });
+        idleSteed(steed, mind, pasture, alarm(), dt);
+      }
       if (me.roll <= 0 && (stride += v * dt) > 1.55) {
         stride = 0;
         audio.step({ near: 1 });
@@ -272,11 +320,13 @@ export function createPlayer(game) {
       idle = v < 0.5 ? idle + dt : 0;
       const able = !down && f.act !== 'hurt' && f.act !== 'hung' && me.roll <= 0, find = able ? game.loot.offer({ x: me.x, z: me.z, idle }) ?? (Math.hypot(me.x - BELL.x, me.z - BELL.z) < BELL.reach ? { label: 'Ударить в колокол', run: game.knell } : null) : null, near = able && gap < HORSE.reach;
       game.loot.market.hold(find?.pay && input.useHeld);
-      input.setUse(find?.label ?? (near ? 'В седло' : null));
-      if ((find || near) && use) { if (find) find.run(); else mount(); }
+      input.setUse(beside ? `Держи: поднять · ${beside.name}` : find?.label ?? (near ? 'В седло' : null));
+      const busy = beside;
+      beside = null;
+      if (!busy && (find || near) && use) { if (find) find.run(); else mount(); }
     } else {
       if (mode === 'mounting' && (mounting += dt / 0.42) >= 1) mode = 'riding';
-      stepHorse(steed, x, z, input.run, dt);
+      rideSteed(steed, mind, mode === 'riding' ? { x, z, spur: input.run } : { x, z, spur: false }, alarm(), dt, (what) => STEED[what]?.());
       steed.v = Math.min(steed.v, HORSE.spur * f.traits.horse);
       if (steed.skid && Math.random() < 0.5) motes.dust(steed.x, height(steed.x, steed.z), steed.z, Math.sin(steed.face) * 3, Math.cos(steed.face) * 3, 1, game.dust);
       me.x = steed.x;
@@ -289,6 +339,33 @@ export function createPlayer(game) {
       if (mode === 'riding' && use && !steed.jump) dismount();
     }
   }
+
+  let helping = null; // { id, t }
+  /** Kneeling beside a friend who is down. True while the hands are busy. */
+  function help(dt) {
+    const able = mode === 'foot' && (!f.act || helping) && f.act !== 'hurt' && f.act !== 'down' && f.act !== 'hung' && me.roll <= 0;
+    const friend = able ? game.mates().find((m) => m.down && Math.hypot(m.x - me.x, m.z - me.z) < MERCY.reach) : null;
+    if (friend && input.useHeld) {
+      if (helping?.id !== friend.id) {
+        helping = { id: friend.id, t: 0 };
+        game.net.send({ t: 'raise', id: friend.id });
+        hero.play('Fixing_Kneeling', 0.4, 0.4 + MERCY.hold, MERCY.hold, { fade: 0.2, out: 0.25 });
+        game.net.deed('raise', MERCY.hold);
+      }
+      helping.t += dt;
+      me.vx = me.vz = 0;
+      me.face = Math.atan2(friend.x - me.x, friend.z - me.z);
+      ui.raise(helping.t / MERCY.hold);
+      input.setUse(`Держи · ${friend.name}`);
+      stepFighter(f, me, { x: 0, z: 0, aim: null }, [], dt, emit);
+      return f.act !== 'hurt';
+    }
+    if (helping) { helping = null; ui.raise(null); hero.stop(); game.net.send({ t: 'raise', id: 0 }); }
+    if (!friend) return false;
+    beside = friend;
+    return false;
+  }
+  let beside = null;
 
   function defend(dt) {
     for (const v of foes.views()) {
@@ -338,6 +415,8 @@ export function createPlayer(game) {
   }
 
   function pose(dt) {
+    steed.rear = mode === 'foot' ? 0 : mind.rear;
+    steed.tired = mind.wind < 0.4;
     horse.update(dt, steed, height);
     hero.saddled += ((mode === 'foot' ? 0 : 1) - hero.saddled) * (1 - Math.exp(-14 * dt));
     const pointed = f.hand === 'gun' && (['raise', 'aim', 'shot', 'skill'].includes(f.act) || f.ready > 0) ? 1 : 0;
@@ -353,7 +432,7 @@ export function createPlayer(game) {
       hero.update(flow, { aim: pointed, twist: clamp(wrap(me.face - steed.face), -2.1, 2.1) });
       hero.sit(horse, mode === 'mounting' ? Math.min(1, mounting) : 1, leap);
     }
-    gear.support(f.act !== 'heal' && f.act !== 'hurt' && f.act !== 'down' && me.roll <= 0 && mode === 'foot');
+    gear.support(f.act !== 'heal' && f.act !== 'reload' && f.act !== 'hurt' && f.act !== 'down' && me.roll <= 0 && mode === 'foot');
 
     if (edge && (edge.t += flow) > edge.from) {
       trail ??= fx.trail({ element: f.build.blade.el ?? 'plain', width: edge.wide });
@@ -369,10 +448,21 @@ export function createPlayer(game) {
 
   /** Dead: the noose tightens, and one wakes up in the town. */
   async function die() {
-    const { lines, wake } = await game.loot.bury();
+    const fell = performance.now(), told = await game.loot.bury();
+    if (told.raised) {
+      raised(f, emit);
+      hero.rise(0.7);
+      eye.punch(1);
+      audio.steady();
+      dying = 0;
+      return;
+    }
+    const { lines, wake } = told;
+    await new Promise((r) => setTimeout(r, Math.max(0, 1800 - (performance.now() - fell))));
     await ui.death({ title: 'Петля затянулась', lines });
     await ui.fade(true);
     Object.assign(f, newFighter(f.build));
+    dress(f, f.build, game.perks());
     Object.assign(me, newFoot(wake?.x ?? PLACES.town.x + 2, wake?.z ?? PLACES.town.z + 6));
     collide(me, FOOT.radius);
     Object.assign(steed, newHorse(me.x + 3, me.z));
@@ -415,11 +505,16 @@ export function createPlayer(game) {
     equip(build) {
       gear.dispose();
       gear = arm(hero, build, game.auras);
-      dress(f, build);
+      dress(f, build, game.perks());
       gear.hold(f.hand);
     },
     /** One of them died by our hand. */
     killed(m) { killed(f, me, m, foes.targets(), emit); },
+    /** New knots on the rope. */
+    learn() { dress(f, f.build, game.perks()); },
+    reacted() { reacted(f, emit); },
+    /** Another player says that he has struck us. */
+    struck(m) { if (me.z < CURSED_Z && takeBlow(f, me, { dmg: m.dmg, scar: m.scar, push: m.push, dx: m.dx, dz: m.dz }, emit) === 'dodged') audio.whizz({ near: 0.8 }); },
     set night(k) { f.night = k; },
     heal(n) { f.hp = Math.min(ceiling(f), f.hp + n); },
     /** rest: true by a fire in the town, where scars close. */
@@ -427,7 +522,8 @@ export function createPlayer(game) {
       for (let i = 0; i < timers.length;) if ((timers[i].delay -= dt) <= 0) timers.splice(i, 1)[0].run(); else i++;
       control(dt);
       defend(dt);
-      if (f.act === 'down') { if (dying >= 0 && (dying += dt) > 2) { dying = -1; die(); } } else {
+      if (f.act === 'down') { if (dying >= 0 && (dying += dt) > 0.25) { dying = -1; die(); }
+        if (game.loot.lying) { input.setUse('Сдаться'); if (game.loot.lying.left < game.loot.lying.total - 2 && input.take('use')) game.loot.letGo(); } } else {
         calm = f.calm > 8 ? calm + dt : 0;
         f.scar = Math.max(0, f.scar - (rest ? 1.2 : calm > 0 ? 0.05 : 0) * dt);
         if (rest) f.heals = f.traits.heals;
@@ -441,7 +537,8 @@ export function createPlayer(game) {
         return { name: k.name, cool: f.cool[hand] / k.cool, ready: type === 'revolver' ? f.drum.length > 0 : !(type === 'axe' && f.flying) };
       }));
       ui.hand(f.hand, { blade: f.build.blade, gun: f.build.gun });
-      ui.cylinder(Array.from({ length: room }, (_, i) => f.drum[i] ?? null), GUN_NAMES[f.build.gun.type]);
+      ui.magazine({ type: f.build.gun.type, rounds: Array.from({ length: room }, (_, i) => f.drum[i] ?? null), el: f.build.gun.el, name: GUN_NAMES[f.build.gun.type] });
+      ui.reload(f.act === 'reload' ? f.t * pace(f, 'gun') / GUNS[f.build.gun.type].reload : null, QUICK, f.tried);
       const low = clamp((38 - f.hp) / 38, 0, 1);
       ui.low(f.act === 'down' ? 1 : low * 0.8);
       if (f.act !== 'down') audio.heart(low);

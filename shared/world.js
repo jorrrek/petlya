@@ -2,6 +2,8 @@
 // Units are metres. +x is east, +z is south (towards the camera).
 import { CURSED_CLEAR, CURSED_SITES } from './cursed.js';
 import { DRESSING, POIS } from './layout.js';
+import { OUT_CLEAR, OUT_RUINS, OUT_SITES } from './outskirts.js';
+import { ruinBoxes } from './ruins.js';
 import { SOLID } from './traces.js';
 import { YARD_SOLID, YARD_BOXES } from './yard.js';
 
@@ -130,8 +132,8 @@ function scatter() {
   return items;
 }
 
-/** The seed scatters blindly; where the Cursed Lands need open ground, its trees and rocks are taken away. */
-export const PROPS = scatter().filter((o) => !CURSED_CLEAR.some((c) => Math.hypot(o.x - c.x, o.z - c.z) < c.r));
+/** The seed scatters blindly; where a place needs open ground, its trees and rocks are taken away. */
+export const PROPS = scatter().filter((o) => ![...CURSED_CLEAR, ...OUT_CLEAR].some((c) => Math.hypot(o.x - c.x, o.z - c.z) < c.r));
 
 export const GRAVES = (() => {
   const r = rng(SEED + 7), out = [], g = PLACES.graveyard;
@@ -160,7 +162,17 @@ for (const o of [...PROPS, ...GRAVES, ...DRESSING, ...SOLID, ...YARD_SOLID]) {
 // Fence panels use 30 cm colliders. Telegraph poles and gibbets stay solid.
 const jumpable = new Set([...GRAVES, ...SOLID.filter(o => o.r === 0.3),
   ...PROPS.filter(o => ROCKS.includes(o.kind) && o.s <= 1)]);
-const WALLS = [...BUILDINGS, ...YARD_BOXES];
+const WALLS = [...BUILDINGS, ...YARD_BOXES, ...OUT_RUINS.flatMap(ruinBoxes)];
+// Every wall is written into each block it may touch, so that a step looks at a few and not at all of them.
+const BLOCK = 16, blocks = new Map(), blockKey = (x, z) => Math.floor(x / BLOCK) * 4096 + Math.floor(z / BLOCK), NONE = [];
+for (const b of WALLS) {
+  const r = Math.hypot(b.w, b.d) / 2 + 6;
+  for (let i = Math.floor((b.x - r) / BLOCK); i <= Math.floor((b.x + r) / BLOCK); i++) for (let j = Math.floor((b.z - r) / BLOCK); j <= Math.floor((b.z + r) / BLOCK); j++) {
+    const k = i * 4096 + j;
+    if (!blocks.has(k)) blocks.set(k, []);
+    blocks.get(k).push(b);
+  }
+}
 
 /** Pushes a circle out of trees, rocks, graves, fences and walls. Writes into `p` and returns true if it touched something. */
 export function collide(p, radius, jumping = false) {
@@ -178,7 +190,7 @@ export function collide(p, radius, jumping = false) {
       }
     }
   }
-  for (const b of WALLS) {
+  for (const b of radius > 6 ? WALLS : blocks.get(blockKey(p.x, p.z)) ?? NONE) {
     if (jumping && b.low) continue;
     const dx = p.x - b.x, dz = p.z - b.z;
     if (Math.abs(dx) + Math.abs(dz) > 24) continue;
@@ -217,6 +229,8 @@ export function ray(x, z, dx, dz, far) {
   }
   for (const b of WALLS) {
     if (b.low) continue;
+    const ox = b.x - x, oz = b.z - z, reach = (b.w + b.d) / 2;
+    if (Math.abs(ox * dz - oz * dx) > reach || ox * dx + oz * dz < -reach || ox * dx + oz * dz > best + reach) continue;
     // Slab test in the building's own frame.
     const c = Math.cos(b.rot), s = Math.sin(b.rot), px = x - b.x, pz = z - b.z;
     let near = 0, end = best;
@@ -232,7 +246,7 @@ export function ray(x, z, dx, dz, far) {
 }
 
 export function placeAt(x, z) {
-  for (const p of [...POIS, ...CURSED_SITES, ...Object.values(PLACES)]) if (p.name && Math.hypot(x - p.x, z - p.z) < p.r) return p.name;
+  for (const p of [...POIS, ...CURSED_SITES, ...OUT_SITES, ...Object.values(PLACES)]) if (p.name && Math.hypot(x - p.x, z - p.z) < p.r) return p.name;
   if (z < CURSED_Z) return 'Проклятые земли';
   return 'Мёртвая пустошь';
 }

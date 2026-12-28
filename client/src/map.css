@@ -1,16 +1,20 @@
 .county-map {
   position: fixed;
   inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   pointer-events: auto;
   touch-action: none;
-  background: rgb(12 13 15 / 22%);
+  background: rgb(10 10 11 / 0.94);
 }
 .county-map[hidden] { display: none; }
+.county-map > header { order: -1; }
 .county-map > div {
-  width: min(70dvh, 96vw);
+  flex: none;
+  width: min(100dvh - var(--head) - 24px, 92vw);
+  margin: auto;
   aspect-ratio: 1;
   overflow: hidden;
   position: relative;
@@ -27,6 +31,18 @@
   width: 100%;
   height: 100%;
   transform-origin: 0 0;
+}
+.county-map::after {
+  content: 'Красная стрелка: ты. Зелёные точки: отряд. Колесо или щипок приближают, карту можно тянуть.';
+  position: absolute;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(210px, (100vw - 100dvh) / 2);
+  font: 15px/1.4 var(--narrow);
+  color: var(--worn);
+}
+@media (max-aspect-ratio: 3/2) {
+  .county-map::after { display: none; }
 }
 @keyframes county-unfold {
   from { transform: scale(.23,.85); opacity: .4; }

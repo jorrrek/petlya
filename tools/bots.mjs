@@ -1,7 +1,9 @@
 // Hundreds of fights without a picture. Three bots of different skill play the real rules:
 //   node tools/bots.mjs [fight] [runs]
 // Tells how often they win, how long it takes, what hurts them, and where a fight is unfair or dull.
-import { BLADES, GUNS, RUST } from '../shared/arsenal.js';
+import { BLADES, GUNS, QUICK, SWAP } from '../shared/arsenal.js';
+import { makeItem, rusty } from '../shared/forge.js';
+import { canShoot, killed, pace } from '../shared/charms.js';
 import { Danger } from '../shared/danger.js';
 import { hangUp, letDown, newFighter, stepFighter } from '../shared/fighter.js';
 import { ACT, FOES, strikeTouches } from '../shared/foes.js';
@@ -9,7 +11,7 @@ import { partHit, targetsOf } from '../shared/hangman.js';
 import { within } from '../shared/hands.js';
 import { FOOT, newFoot, wrap } from '../shared/move.js';
 import { Realm } from '../shared/realm.js';
-import { rng } from '../shared/world.js';
+import { ray, rng } from '../shared/world.js';
 
 /** react: seconds to notice; miss: how often a strike is not noticed at all; greed: how often it goes on hitting in spite of danger; early: error in timing the roll; dither: how often it loses half a second thinking. */
 export const SKILLS = {
@@ -20,14 +22,23 @@ export const SKILLS = {
 export const FIGHTS = {
   coyotes: [['coyote', 4]], gunmen: [['gunman', 1], ['cutter', 2]], posse: [['gunman', 2], ['cutter', 2]], dead: [['dead', 5]], brute: [['brute', 1]], hangman: [['hangman', 1]],
 };
+// Pack trials use ordinary bodies. The boss needs the parts and rope simulation in fight().
+export const packs = Object.keys(FIGHTS).filter(name => name !== 'hangman');
+
+export function alarm(ride, f, alive) {
+  const fear = { coyote: .7, gunman: .4, cutter: .6, dead: 1, brute: 1.7 };
+  const threats = alive.filter(v => Math.hypot(v.x-ride.x,v.z-ride.z)<18)
+    .map(v => ({ x:v.x, z:v.z, k:fear[v.kind]*(v.act >= ACT.strike ? 1.6 : 1) }));
+  return { threats, brave:f.traits.curses.has('shy') ? .45 : 1 };
+}
 const SPOT = { x: 125, z: -85 }; // the flat hill: open ground
 const HZ = 60, TICK = 3;
 
-export function fight({ foes, skill, build = RUST, seed = 1, limit = 240, mates = 1 }) {
+export function fight({ foes, skill, build = rusty(), mode = 'both', seed = 1, limit = 240, mates = 1 }) {
   const r = rng(seed), q = SKILLS[skill], events = [], realm = new Realm({ rand: r, say: (m) => events.push(m) });
   const heroes = Array.from({ length: mates }, (_, i) => {
     const me = newFoot(SPOT.x + i * 3, SPOT.z), f = newFighter(structuredClone(build));
-    return { id: i + 1, me, f, danger: new Danger(), plan: new Map(), hold: 0, strafe: 1, think: 0, lost: 0 };
+    return { id: i + 1, mode, me, f, danger: new Danger(), plan: new Map(), hold: 0, strafe: 1, think: 0, lost: 0 };
   });
   const pack = { members: [] };
   foes.forEach(([kind, n], g) => { for (let i = 0; i < n; i++) { const a = g * 2 + i * 0.9 + r(), s = realm.spawn(kind, SPOT.x + Math.sin(a) * 12, SPOT.z + Math.cos(a) * 12, pack); s.hidden = false; } });
@@ -37,12 +48,14 @@ export function fight({ foes, skill, build = RUST, seed = 1, limit = 240, mates 
   const shot = () => new Map([...realm.foes.values()].map((f) => [f.id, { id: f.id, kind: f.kind, x: f.x, z: f.z, face: f.face, act: f.act, wind: f.wind, t: f.t, r: f.k.r, hidden: f.hidden, hp: f.hp, max: f.max, mark: f.mark, broken: f.mind?.broken, mirror: !!f.mind?.broken.arm }]));
   let now = shot();
   for (let i = 0; t < limit; i++, t += 1 / HZ) {
+    const deaths = [];
     if (i % TICK === 0) {
       old = now;
       realm.step(TICK / HZ);
       now = shot();
       for (const [id, b] of now) { const a = old.get(id); if (a && a.act >= ACT.strike && a.t < a.wind && b.act < ACT.strike) stats.cutShort++; }
       for (const m of events.splice(0)) {
+        if (m.t === 'dead') deaths.push(m);
         if (m.t === 'foe' && (m.e === 'light' || m.e === 'heavy')) stats.begun++;
         if (m.t === 'bullet') heroes.forEach((h) => h.danger.shoot({ ...m, gone: -m.v * 0.05 }));
         if (m.t === 'boss') { stats.story.push(`${t.toFixed(0)}s ${m.e}${m.part ? ' ' + m.part : ''} ${m.phase}`); }
@@ -74,8 +87,12 @@ export function fight({ foes, skill, build = RUST, seed = 1, limit = 240, mates 
         if (type === 'sharp') stats.sharp++;
         if (type === 'shot') stats.shots++;
       };
+      for (const m of deaths) if (m.by === h.id) {
+        const o = realm.foes.get(m.f);
+        killed(h.f, h.me, { x: o.x, z: o.z, hand: m.h, heavy: m.v }, aims, emit);
+      }
       const intent = decide(h, alive, q, r, t, within(aims, h.f.hand));
-      if (h.f.act === 'hung') { intent.attack = h.f.t > q.react && i % 12 === 0; if (h.f.t > 1 && big?.mind.hung !== h.id) letDown(h.f, emit, 'friend'); }
+      if (h.f.act === 'hung') { intent.roll = false; intent.attack = mode !== 'blade' && h.f.t > q.react && i % 12 === 0; if (h.f.t > 1 && big?.mind.hung !== h.id) letDown(h.f, emit, 'friend'); }
       stepFighter(h.f, h.me, intent, aims, 1 / HZ, emit);
       if (h.snare && (h.snare.left -= 1 / HZ) <= 0) {
         const { x, z, r: wide } = h.snare;
@@ -121,7 +138,7 @@ export function decide(h, foes, q, r, t, aims = foes) {
     if (left === null) continue;
     if (!threat || left < threat.left) threat = { v, s, plan, left, d };
   }
-  const d = target ? Math.hypot(target.x - me.x, target.z - me.z) : 99, to = target ? { x: (target.x - me.x) / d, z: (target.z - me.z) / d } : { x: 0, z: 1 };
+  const d = target ? Math.hypot(target.x - me.x, target.z - me.z) || 0.001 : 99, to = target ? { x: (target.x - me.x) / d, z: (target.z - me.z) / d } : { x: 0, z: 1 };
   if ((h.think -= 1 / HZ) < 0) { h.think = 0.7 + r() * 1.3; h.strafe = r() < 0.5 ? 1 : -1; }
 
   // Out from under the noose, late enough that he cannot follow.
@@ -169,20 +186,56 @@ export function decide(h, foes, q, r, t, aims = foes) {
   if (f.act === 'heal') { intent.x = -to.x; intent.z = -to.z; return intent; }
 
   if (f.hand === 'gun') {
-    if (!f.drum.length) intent.swap = !f.act;
-    else if (d < g.range * 0.9) { intent.attack = !f.act; intent.held = !!g.auto || (f.act === 'aim' && f.power < 1 && (g.needsAim || (d > 5 && q.smart > r()))); }
-    const keep = g.cone ? 3 : 6.5, pull = d > keep + 1 ? 1 : d < keep - 1.5 ? -1 : 0;
+    const dry = !canShoot(f), loading = f.act === 'reload';
+    const clear = foes.every(v => Math.hypot(v.x-me.x, v.z-me.z) - v.r > 4.3);
+    const sheltered = (x,z) => foes.every(v => {
+      if (v.kind !== 'gunman') return true;
+      const dx = v.x-x, dz = v.z-z, dist = Math.hypot(dx,dz) || 1;
+      return ray(x,z,dx/dist,dz/dist,dist) < dist-v.r;
+    });
+    const snap = loading && !f.tried && q.smart > 0 && f.t * pace(f,'gun') / g.reload >= QUICK[0] + q.early;
+    // Step behind nearby cover before reloading. On open ground use a lull.
+    if ((dry || loading) && clear && foes.some(v => v.kind === 'gunman')) {
+      if (sheltered(me.x,me.z)) {
+        if (!loading) { intent.attack = !f.act; return intent; }
+        intent.attack = snap;
+        return intent;
+      } else {
+        for (const side of [1,-1]) {
+          const x = -to.z*side, z = to.x*side;
+          if (ray(me.x,me.z,x,z,2) >= 2 && sheltered(me.x+x*2,me.z+z*2))
+            return Object.assign(intent,{x,z});
+        }
+      }
+    }
+    if (loading) {
+      intent.attack = snap;
+    } else if (dry) {
+      intent.attack = !f.act && clear && (calm || h.mode === 'gun');
+      intent.swap = !f.act && !intent.attack && h.mode !== 'gun';
+    } else if (f.drum[0] === 'cold' && d < 3 && h.mode !== 'gun' && !f.free) {
+      intent.swap = !f.act;
+    } else if (d < g.range * 0.94) {
+      intent.attack = !f.act;
+      intent.held = !!g.auto || ((g.needsAim || (d > 5 && q.smart > 0)) && (!f.act || f.act === 'raise' || (f.act === 'aim' && f.power < 1)));
+    }
+    const keep = dry || loading ? 9 : g.cone ? 3 : 7;
+    const pull = d > keep + 1 ? 1 : d < keep - 1.5 ? -1 : 0;
     intent.x = to.x * pull - to.z * h.strafe * 0.8;
     intent.z = to.z * pull + to.x * h.strafe * 0.8;
   } else {
-    if (f.drum.length >= q.fill && !f.act) intent.swap = true;
-    else if (f.drum.length >= q.fill && f.act === 'swing' && f.swing.hit.size) intent.swap = true;
+    const hot = f.drum.filter(round => round === 'hot').length;
+    const ready = hot >= Math.min(f.traits.drum, Math.ceil(q.fill / g.feed)) ||
+      (hot && (d > 4 || f.warm >= SWAP.warm)) || f.free;
+    intent.swap = h.mode !== 'blade' && (h.mode === 'gun' || !!ready) &&
+      (!f.act || (f.act === 'swing' && f.swing.struck));
+    intent.aim = to;
     const reach = w.reach + w.lunge * 0.7 + (target?.r ?? 0);
     const wary = threat && !threat.plan.greedy && threat.left < w.chain[0].wind + 0.15;
-    if (d < reach && !wary) {
+    if (d < reach && !wary && !intent.swap && h.mode !== 'gun') {
       intent.attack = !f.act || (f.act === 'swing' && f.t > f.swing.wind);
       // Heavy blows are for those who cannot answer.
-      intent.held = target.act === ACT.stagger || (f.act === 'charge' && f.power < 0.95);
+      intent.held = (target.act === ACT.stagger && f.act !== 'charge') || (f.act === 'charge' && f.power < 0.95);
     }
     intent.x = to.x;
     intent.z = to.z;
@@ -224,8 +277,31 @@ function arsenal(runs) {
   }
 }
 
+function benchmark(runs) {
+  console.log('Master, mean seconds on wins (wins/runs), 12 m, 420 s limit. Both weapons by rank; single weapons rusty.');
+  const totals = {};
+  for (const kind of Object.keys(FOES)) {
+    const row = {};
+    for (const mode of ['both','blade','gun']) for (const rank of mode === 'both' ? [0,1,2,3] : [0]) {
+      let wins = 0, seconds = 0;
+      for (let i = 0; i < runs; i++) {
+        const seed = 13 + 7919*i, rand = rng(seed+101), build = rusty();
+        if (rank) for (const hand of ['blade','gun']) build[hand] = makeItem(rand, {id: hand, rank, type: build[hand].type});
+        const result = fight({foes:[[kind,1]], skill:'master', mode, build, seed, limit:420});
+        if (result.won) { wins++; seconds += result.t; }
+      }
+      row[rank ? 'rank'+rank : mode] = (wins ? (seconds/wins).toFixed(2) : '—')+' ('+wins+'/'+runs+')';
+      if (!rank) totals[mode] = (totals[mode] ?? 0) + wins;
+    }
+    console.log(kind, ...Object.entries(row).map(([k,v]) => k+' '+v));
+  }
+  console.log('Rusty wins out of', runs*Object.keys(FOES).length, totals);
+}
+
 if (import.meta.url === `file://${encodeURI(process.argv[1])}` || process.argv[1]?.endsWith('bots.mjs')) {
-  const runs = Number(process.argv[3] ?? 60), names = process.argv[2] && process.argv[2] !== 'all' ? [process.argv[2]] : Object.keys(FIGHTS);
+  const runs = Number(process.argv[3] ?? 10), names = process.argv[2] && process.argv[2] !== 'all' ? [process.argv[2]] : Object.keys(FIGHTS);
+  if (!process.argv[2] || process.argv[2] === 'bench') benchmark(runs);
+  if (process.argv[2] === 'bench') process.exit();
   if (process.argv[2] === 'arsenal') { arsenal(runs); process.exit(); }
   if (process.argv[4]) { // tell the story of the lost fights of one bot
     for (let i = 0; i < runs; i++) { const a = fight({ foes: FIGHTS[names[0]], skill: process.argv[4], seed: i * 7919 + 13 }); if (!a.won) console.log(i, a.t.toFixed(1), JSON.stringify(a.stats.hurtBy), 'rolls', a.stats.rolls, 'heals left', a.heroes[0].f.heals, a.stuck ? 'STUCK' : ''); }

@@ -43,7 +43,7 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
       <span class="purse-count"></span>
     </button>
     <div class="den-sign">
-      <strong>Полоскун</strong>
+      <strong>Полоскун · ездовой енот</strong>
       <div class="den-price">${'<i></i>'.repeat(PRICE_RACCOON)}</div>
       <span></span>
     </div>
@@ -73,7 +73,7 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
     purse.setAttribute('aria-label', `Монеты: ${n} из ${PURSE}. Бросить монету`);
     for (let i = 0; i < PURSE; i++) held.children[i].classList.toggle('filled', i < n);
     for (let i = 0; i < PRICE_RACCOON; i++) dots.children[i].classList.toggle('filled', i < paid);
-    hint.textContent = own.coins < PRICE_RACCOON ? 'Не хватает: ' + (PRICE_RACCOON - own.coins) + ' мон.' :
+    hint.textContent = own.coins < PRICE_RACCOON ? 'Не хватает монет: ' + (PRICE_RACCOON - own.coins) :
       input.touch ? 'Удерживай кнопку покупки' : 'Удерживай F · купить';
   }
 
@@ -193,7 +193,8 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
 function developerTools(hud, button, send, player, ui, ambient) {
   const toggle = document.createElement('button'), panel = document.createElement('div');
   toggle.className = 'dev-open';
-  toggle.textContent = 'F8 · Отладка';
+  toggle.textContent = 'Отладка';
+  toggle.title = 'Отладка (F8)';
   panel.className = 'dev-tools';
   panel.hidden = true;
   panel.innerHTML = '<strong></strong><small></small>';

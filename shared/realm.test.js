@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Realm } from './realm.js';
 import { ACT, FOES, KINDS as ALL } from './foes.js';
 import { Danger } from './danger.js';
-import { RUST, BLADES, GUNS } from './arsenal.js';
+import { RUST, BLADES, GUNS, ROUND } from './arsenal.js';
 import { newFighter, stepFighter } from './fighter.js';
 import { newFoot, wrap } from './move.js';
 import { rng, collide, PROPS } from './world.js';
@@ -210,7 +210,7 @@ test('matching barrel doubles mark life and increases damage without reacting', 
   const { realm,foes:[f],events,ticks } = arena(['brute']);
   ticks(1);
   realm.mark(f,'fire',1,false);
-  realm.wound(f,{ ...light,el:'fire',barrel:'fire' },0,0);
+  realm.wound(f,{ ...light,el:'fire' },0,0,{ id:9,build:{ blade:{ el:'fire' },gun:{ el:'fire' } } });
   assert.equal(events.at(-1).r,undefined);
   close(f.mark.until-realm.now,14);
   const hp = f.hp;
@@ -221,24 +221,24 @@ test('matching barrel doubles mark life and increases damage without reacting', 
 for (const [el,barrel,kind,bonus] of [
   ['fire','rot','explosion',13], ['fire','storm','spread',7], ['fire','blood','cauterize',4],
   ['rot','storm','collapse',4], ['rot','blood','wither',5], ['blood','storm','rupture',6],
-]) test(kind + ' consumes shared marks and leaves the cartridge element', () => {
+]) test(kind + ' consumes shared marks and leaves the element of the gun', () => {
   for (const n of [1,3]) {
     const { realm,p,foes:[f,...others],events } = arena(Array(6).fill('brute'));
     others.forEach((o,i) => { o.x = f.x + [2,4,5,6,9][i]; });
     for (let i=0; i<n; i++) realm.wound(f,{ ...light,el },0,0,{ ...p,id:2 });
     const hp = f.hp, poise = f.poise, bleed = f.bleed;
     p.build = { ...RUST,gun:{ ...RUST.gun,el:barrel } };
-    realm.hit(p,f.id,{ by:'gun', rounds:1, el, far:0 },0,1);
+    realm.hit(p,f.id,{ by:'gun', hot:0, far:0 },0,1);
     const news = events.at(-1);
     assert.equal(news.r,kind);
     assert.equal(news.n,n);
     assert.equal(news.by,1);
-    close(hp-f.hp,17+bonus*n+(kind==='rupture' ? bleed*1.6 : 0));
-    assert.equal(f.mark.el,el);
+    close(hp-f.hp,17*ROUND.cold+bonus*n+(kind==='rupture' ? bleed*1.6 : 0));
+    assert.equal(f.mark.el,barrel);
     assert.equal(f.mark.n,1);
-    if (kind==='rupture') close(f.bleed,(hp-f.hp)/4);
+    if (kind==='rupture') close(f.bleed,0);
     if (kind==='cauterize') assert.equal(news.heal,4*n);
-    if (kind==='collapse') close(poise-f.poise,10+17*n);
+    if (kind==='collapse') close(poise-f.poise,10*ROUND.cold+17*n);
     if (kind==='wither') {
       assert.equal(f.weak,6);
       const before = f.hp;
@@ -257,7 +257,7 @@ test('a heavy shot restores one mark', () => {
   const { realm,p,foes:[f] } = arena(['brute']);
   realm.mark(f,'fire',3,false);
   p.build = { ...RUST, gun:{ ...RUST.gun,el:'rot' } };
-  realm.hit(p,f.id,{ by:'gun', rounds:1, el:'fire', aimed:true, far:0 },1,0);
+  realm.hit(p,f.id,{ by:'gun', hot:0, aimed:true, far:0 },1,0);
   assert.equal(f.mark.n,1);
 });
 
@@ -325,4 +325,21 @@ test('ten simulated minutes of random fights keep enemies finite and clear of so
     }
   }
   assert.ok(hits>0 && hurt>0);
+});
+
+test('a sharp shot knocks a raised weapon aside, a cold one does not', () => {
+  for (const hot of [0,1]) {
+    const { realm,p,foes:[f] } = arena(['cutter']);
+    f.target = 1;
+    realm.launch(f,0,p);
+    f.t = f.wind * 0.8;
+    realm.hit(p,f.id,{ by:'gun', hot, far:0 },0,1);
+    assert.equal(f.act >= ACT.strike, !hot);
+  }
+});
+
+test('one that has outlived its pack is tougher and keeps its own poise', () => {
+  const { realm } = arena([]);
+  const f = realm.spawn('cutter',130,-80,undefined,{ elite:true });
+  assert.ok(f.max > FOES.cutter.hp*2 && f.full > FOES.cutter.poise);
 });

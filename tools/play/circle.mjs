@@ -27,7 +27,7 @@ try {
   await p.evaluate(() => { const g = window.game; g.net.send({ t: 'summon', kind: 'dead', n: 3, x: g.me.x + 4, z: g.me.z, awake: true }); });
   await until(() => window.game.foes.targets().length);
   const won = await until(() => {
-    const g = window.game, c = document.getElementById('view'), o = g.foes.targets().sort((a, b) => Math.hypot(a.x - g.me.x, a.z - g.me.z) - Math.hypot(b.x - g.me.x, b.z - g.me.z))[0];
+    const g = window.game, c = document.getElementById('view'), o = g.foes.targets().filter((t) => Math.hypot(t.x - g.me.x, t.z - g.me.z) < 16).sort((a, b) => Math.hypot(a.x - g.me.x, a.z - g.me.z) - Math.hypot(b.x - g.me.x, b.z - g.me.z))[0];
     g.player.fighter.hp = 100; g.player.fighter.scar = 0;
     if (!o) return true;
     Object.assign(g.me, { x: o.x - 1.2, z: o.z });

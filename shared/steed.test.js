@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HORSE, newHorse, wrap } from './move.js';
+import { idleSteed, newMind, rideSteed } from './steed.js';
+import { collide, rng } from './world.js';
+
+const DT = 1/60, OPEN = [125, -85], DOWN = { x: 0, z: 1 }, LOOSE = { x: 0, z: 0 };
+function rider(x = OPEN[0], z = OPEN[1]) {
+  const h = newHorse(x, z), m = newMind(), said = [];
+  const run = (seconds, cmd, sense = {}) => { for (let i = 0; i < seconds * 60; i++) rideSteed(h, m, cmd, sense, DT, (w) => said.push(w)); };
+  return { h, m, said, run };
+}
+
+test('a command outlives the push: with loose reins the horse keeps its gait, then drops it step by step and stops', () => {
+  const { h, run } = rider();
+  run(2, DOWN);
+  assert.ok(h.v > 11);
+  run(3, LOOSE);
+  assert.ok(h.v > 11, 'still galloping');
+  run(5, LOOSE);
+  assert.ok(h.v > 5 && h.v < 8, 'trotting');
+  run(16, LOOSE);
+  assert.equal(h.v, 0);
+});
+
+test('a short push sets a trot, a longer one a gallop', () => {
+  const { h, run } = rider();
+  run(0.2, DOWN);
+  run(2.5, LOOSE);
+  assert.ok(Math.abs(h.v - HORSE.trot) < 0.5);
+  run(2, DOWN);
+  assert.ok(h.v > 12);
+});
+
+test('a pull against the run reins it in, and it stays there', () => {
+  const { h, run } = rider();
+  run(2, DOWN);
+  let least = h.v;
+  for (let i = 0; i < 60 && least > 2; i++) { run(DT, { x: 0, z: -1 }); least = h.v; }
+  run(1.5, LOOSE);
+  assert.ok(h.v < 1);
+});
+
+test('spurs cost breath, and a blown horse gallops no faster than it can', () => {
+  const { h, m, said, run } = rider(0, 0);
+  const at = (seconds) => { for (let i = 0; i < seconds * 60; i++) { Object.assign(h, { x: OPEN[0], z: OPEN[1] }); rideSteed(h, m, { ...DOWN, spur: true }, {}, DT, (w) => said.push(w)); } };
+  at(4);
+  assert.ok(h.v > 16);
+  at(8);
+  assert.ok(said.includes('blown'));
+  assert.ok(h.v <= HORSE.gallop + 0.1);
+});
+
+test('left alone with something terrible it runs from it; driven at it, it rears', () => {
+  const threats = [{ x: OPEN[0], z: OPEN[1] + 5, k: 2.8 }];
+  const bolt = rider();
+  bolt.run(2, LOOSE, { threats });
+  assert.ok(bolt.h.z < OPEN[1] - 4);
+  const pushed = rider();
+  for (let i = 0; i < 240 && !pushed.said.length; i++) { Object.assign(pushed.h, { x: OPEN[0], z: OPEN[1] }); rideSteed(pushed.h, pushed.m, DOWN, { threats }, DT, (w) => pushed.said.push(w)); }
+  assert.deepEqual(pushed.said, ['rear']);
+});
+
+test('it finds its own way: seldom stands against something on sixty rides across the county', () => {
+  const r = rng(4);
+  let slow = 0, all = 0;
+  for (let k = 0; k < 60; k++) {
+    const q = { x: (r() - 0.5) * 560, z: (r() - 0.5) * 560 };
+    collide(q, 1.2);
+    const h = newHorse(q.x, q.z), m = Object.assign(newMind(), { jig: k });
+    let a = r() * 6.28;
+    h.face = a;
+    for (let i = 0; i < 900; i++) {
+      if (Math.max(Math.abs(h.x), Math.abs(h.z)) > 275) a = Math.atan2(-h.x, -h.z);
+      rideSteed(h, m, { x: Math.sin(a), z: Math.cos(a) }, {}, DT);
+      assert.ok(Number.isFinite(h.x + h.z + h.v + h.face + m.nerve + m.wind));
+      if (i > 150) { all++; if (h.v < 3) slow++; }
+    }
+  }
+  // The rider here never steers: he leans into a wall or a corner for the whole ride. Measured 4 to 8.3 % over six seeds.
+  assert.ok(slow / all < 0.09, `slow for ${(slow / all * 100).toFixed(1)}% of the time`);
+});
+
+test('without a rider it stays about, and comes after an owner who has walked off', () => {
+  const h = newHorse(...OPEN), m = newMind(), home = { x: OPEN[0], z: OPEN[1] };
+  for (let i = 0; i < 60 * 40; i++) idleSteed(h, m, home, {}, DT);
+  assert.ok(Math.hypot(h.x - home.x, h.z - home.z) < 20);
+  home.x += 28;
+  for (let i = 0; i < 60 * 12; i++) idleSteed(h, m, home, {}, DT);
+  assert.ok(Math.hypot(h.x - home.x, h.z - home.z) < 20);
+  assert.ok(Math.abs(wrap(h.face)) <= Math.PI);
+});

@@ -17,8 +17,8 @@ export const SKILLS = {
   greatsword: { name: 'Встречный', cool: 11, free: 0.05, dmg: 2.2, poise: 2.6, guard: 1, wind: 0.1, cut: 0.14, time: 0.6, reach: 3.5 },
   revolver: { name: 'Веер', cool: 9, free: 0.1, dmg: 0.9, poise: 1.2, gap: 0.075, saddle: true },
   pistols: { name: 'Подкат', cool: 8, free: 0.42, dmg: 1.15, poise: 1.6, far: 4.8, dash: 0.42, shots: 4, saddle: true },
-  sawnoff: { name: 'В упор', cool: 11, free: 0.3, dmg: 1.9, poise: 2.4, range: 4.4, cone: 80, wind: 0.09, time: 0.42, kick: 4, saddle: true },
-  musket: { name: 'Пригвоздить', cool: 12, free: 0.5, dmg: 2.1, poise: 2, wind: 0.34, time: 0.62, pin: 2.4, saddle: true },
+  sawnoff: { name: 'В упор', cool: 11, free: 0.3, dmg: 1, poise: 1.25, range: 4.4, cone: 80, wind: 0.09, time: 0.42, kick: 4, saddle: true },
+  musket: { name: 'Пригвоздить', cool: 12, free: 0.5, dmg: 0.5, poise: 0.4, wind: 0.34, time: 0.62, pin: 2.4, saddle: true },
 };
 
 const way = (me, intent) => {
@@ -36,11 +36,11 @@ function dash(s, me, dt, far, time) {
   glide(me, dt);
 }
 
-function shoot(f, me, target, face, el, emit, { range, pierce = false, pin = false, cone = 0 } = {}) {
-  const g = GUNS[f.build.gun.type], line = lineOfFire(me, target.all, face, { range, pierce, cone });
+function shoot(f, me, target, face, hot, emit, { range, pierce = false, pin = false, cone = 0 } = {}) {
+  const g = GUNS[f.build.gun.type], { el } = f.build.gun, line = lineOfFire(me, target.all, face, { range, pierce, cone });
   me.face = wrap(face);
-  emit('shot', { dx: Math.sin(face), dz: Math.cos(face), end: line.end, wall: !line.struck.length && line.clear < range, el, rounds: g.cone ? 2 : 1, aimed: pin, drawn: false, type: f.build.gun.type, trick: true });
-  line.struck.forEach(({ o, d, dx, dz }) => emit('hit', { foe: o, hit: { by: 'gun', rounds: 1, el, aimed: false, drawn: false, far: clamp((d - o.r - 1) / range, 0, 1), pierced: false, skill: true }, dx, dz, side: 0 }));
+  emit('shot', { dx: Math.sin(face), dz: Math.cos(face), end: line.end, wall: !line.struck.length && line.clear < range, el, hot, aimed: pin, drawn: false, type: f.build.gun.type, trick: true });
+  line.struck.forEach(({ o, d, dx, dz }) => emit('hit', { foe: o, hit: { by: 'gun', hot, aimed: false, drawn: false, far: clamp((d - o.r - 1) / range, 0, 1), pierced: false, skill: true }, dx, dz, side: 0 }));
   if (line.struck.length) f.stop = Math.max(f.stop, g.stop);
 }
 
@@ -184,8 +184,8 @@ const TRICKS = {
         s.next += s.k.gap;
         // Every shot looks for the next throat around the first one.
         const near = targets.filter((o) => Math.hypot(o.x - me.x, o.z - me.z) - o.r < range && Math.abs(wrap(angleTo(me, o) - face)) < 50 * RAD && ray(me.x, me.z, Math.sin(angleTo(me, o)), Math.cos(angleTo(me, o)), range) > Math.hypot(o.x - me.x, o.z - me.z) - o.r - 0.1);
-        const o = near.length ? near[s.left % near.length] : best, round = f.drum.shift();
-        shoot(f, me, { all: targets }, (o ? angleTo(me, o) : face) + Math.sin(s.left * 2.4) * 1.5 * RAD, round === 'plain' ? null : round, emit, { range });
+        const o = near.length ? near[s.left % near.length] : best, hot = f.drum.shift() === 'hot' ? 1 : 0;
+        shoot(f, me, { all: targets }, (o ? angleTo(me, o) : face) + Math.sin(s.left * 2.4) * 1.5 * RAD, hot, emit, { range });
       }
       return s.left <= 0 && s.t > s.next + 0.12;
     },
@@ -203,7 +203,7 @@ const TRICKS = {
       if (!ride) dash(s, me, dt, s.k.far, s.k.dash);
       me.face = best ? face : ride ? me.face : Math.atan2(s.dx, s.dz);
       const due = 0.05 + (s.k.shots - s.left) * 0.1;
-      if (s.left > 0 && s.t >= due) { s.left--; shoot(f, me, { all: targets }, me.face, f.build.gun.el, emit, { range }); }
+      if (s.left > 0 && s.t >= due) { s.left--; shoot(f, me, { all: targets }, me.face, 1, emit, { range }); }
       return s.t >= s.k.dash + 0.06;
     },
   },
@@ -214,7 +214,7 @@ const TRICKS = {
       me.face = s.face;
       if (!s.done && s.t >= s.k.wind) {
         s.done = true;
-        shoot(f, me, { all: targets }, s.face, f.build.gun.el, emit, { range: s.k.range, cone: s.k.cone });
+        shoot(f, me, { all: targets }, s.face, 1, emit, { range: s.k.range, cone: s.k.cone });
         if (!ride) { f.safe = Math.max(f.safe, 0.24); emit('kicked', {}); }
       }
       if (ride) return s.t >= s.k.time;
@@ -230,7 +230,7 @@ const TRICKS = {
       const { range } = GUNS.musket;
       if (!s.done) s.face = gunTarget(f, me, intent, targets, range).face;
       if (ride) me.face = s.face; else stepFoot(me, intent.x, intent.z, dt, { walk: 0.15, face: s.face, turn: 26 });
-      if (!s.done && s.t >= s.k.wind) { s.done = true; shoot(f, me, { all: targets }, s.face, f.build.gun.el, emit, { range, pin: true }); }
+      if (!s.done && s.t >= s.k.wind) { s.done = true; shoot(f, me, { all: targets }, s.face, 1, emit, { range, pin: true }); }
       return s.t >= s.k.time;
     },
   },

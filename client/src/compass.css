@@ -1,0 +1,45 @@
+.compass {
+  position: absolute;
+  top: calc(var(--top) + 98px);
+  right: var(--right);
+  z-index: 3;
+  width: 156px;
+  height: 156px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.compass canvas { display: block; width: 100%; height: 100%; }
+.compass[hidden], .leads[hidden] { display: none; }
+.leads { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.lead {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  width: 0;
+  font: 14px/1.15 var(--narrow);
+  color: #a9dcc8;
+  text-shadow: 0 1px 2px #000, 0 0 6px #000;
+  white-space: nowrap;
+}
+.lead i {
+  width: 20px;
+  height: 16px;
+  margin-top: -8px;
+  background: #6fc3a4;
+  clip-path: polygon(100% 50%, 0 0, 26% 50%, 0 100%);
+}
+.lead b { margin-top: 3px; }
+.lead span { font-size: 13px; opacity: 0.85; }
+.lead.down { color: #f08b7e; }
+.lead.down i { background: #d8483c; animation: lead-call 0.8s ease-in-out infinite alternate; }
+@keyframes lead-call { from { opacity: 0.45; } }
+.touch .compass { top: calc(var(--top) - 4px); right: auto; left: calc(var(--left) + 278px); width: 84px; height: 84px; }
+@media (prefers-reduced-motion: reduce) { .lead.down i { animation: none; } }
+.touch .pool { margin-left: 150px; }

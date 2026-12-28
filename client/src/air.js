@@ -64,16 +64,19 @@ export class Air {
 /** Slow banks of ground mist draped over the land at knee height, so legs and hooves wade through them. */
 export class Mist {
   constructor(count) {
-    const cv = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = cv.getContext('2d');
+    // Counted by hand, not painted on a canvas: browsers that guard against tracking stir coloured noise into every canvas,
+    // and a sheet this faint would show it as a rainbow on the ground.
+    const N = 128, data = new Uint8Array(N * N * 4).fill(255), thin = new Float32Array(N * N).fill(1);
     for (let i = 0; i < 26; i++) {
       // Every puff stays inside the picture, otherwise the sheet shows its edges.
-      const x = 34 + Math.random() * 60, y = 34 + Math.random() * 60, r = Math.min(34, x, y, 128 - x, 128 - y) * (0.6 + Math.random() * 0.4), grad = g.createRadialGradient(x, y, 0, x, y, r);
-      grad.addColorStop(0, 'rgba(255,255,255,0.13)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 128, 128);
+      const x = 34 + Math.random() * 60, y = 34 + Math.random() * 60, r = Math.min(34, x, y, N - x, N - y) * (0.6 + Math.random() * 0.4);
+      for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) thin[v * N + u] *= 1 - 0.13 * Math.max(0, 1 - Math.hypot(u + 0.5 - x, v + 0.5 - y) / r);
     }
-    this.material = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, fog: false });
+    thin.forEach((t, i) => { data[i * 4 + 3] = (1 - t) * 255; });
+    const map = new THREE.DataTexture(data, N, N);
+    map.magFilter = map.minFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
+    this.material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false });
     this.puffs = Array.from({ length: count }, () => ({ x: Math.random() * 80, z: Math.random() * 80, v: 0.4 + Math.random() * 0.9, s: 0.7 + Math.random() * 0.8, lift: 0.5 + Math.random() * 0.8 }));
     const nx = 8, nz = 6, uv = [], idx = [];
     this.shape = [];

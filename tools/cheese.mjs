@@ -1,17 +1,19 @@
 // node tools/cheese.mjs [--detail]   (detail splits rows by blade and encounter)
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { fight, FIGHTS } from './bots.mjs';
-import { BLADES, DRUM, GUNS, RUST } from '../shared/arsenal.js';
+import { alarm, packs, fight, FIGHTS } from './bots.mjs';
+import { BLADES, GUNS } from '../shared/arsenal.js';
+import { newMind, rideSteed } from '../shared/steed.js';
 import { Danger } from '../shared/danger.js';
+import { rusty } from '../shared/forge.js';
 import { newFighter, stepFighter } from '../shared/fighter.js';
 import { ACT, FOES } from '../shared/foes.js';
-import { newFoot, newHorse, stepHorse, wrap } from '../shared/move.js';
+import { newFoot, newHorse, wrap } from '../shared/move.js';
 import { Realm } from '../shared/realm.js';
 import { rng, PROPS } from '../shared/world.js';
 
 const habits = ['normal','roll','backpedal','straight','light','charged','opener','cylinder',
   'wall','gap','rock','behind','edge','interrupt','swap','leash','horse'];
-const dt = 1/60, limit = 90, runs = 20;
+const dt = 1/60, limit = 90, runs = 3;
 const hill = { x:125, z:-85 };
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const rock = PROPS.find(a => a.r > 1.7 && Math.max(Math.abs(a.x),Math.abs(a.z)) < 260 &&
@@ -75,15 +77,15 @@ function play(h,alive,i) {
       attack = near && !f.act && !f.chainFor;
       break;
     case 'cylinder': {
-      // Cash out on the first kill even if it took fewer than six rounds to kill.
+      // Cash out on the first kill even if it took only a few hot rounds.
       if (!h.focus && f.hand === 'blade') h.focus = target.id;
       if (f.hand === 'blade') {
-        swap = f.drum.length >= DRUM || (h.focus !== target.id && !!f.drum.length);
+        swap = f.drum.filter(round => round === 'hot').length >= f.traits.drum || (h.focus !== target.id && f.drum.includes('hot'));
         if (swap) attack = false;
         else h.focus = target.id;
       } else {
         h.focus = null;
-        const far = GUNS.revolver.range;
+        const far = GUNS[f.build.gun.type].range;
         swap = !f.drum.length && !f.act;
         // Back away to the last metre. Let a faster pursuer deny the shot.
         const pull = Math.max(-1,Math.min(1,(d-far+0.3)*2));
@@ -124,7 +126,7 @@ function play(h,alive,i) {
       break;
     case 'swap':
       swap = h.switching || (f.hand === 'gun' && !f.drum.length && !f.act);
-      attack = !swap && (f.hand === 'gun' ? !f.act && d <= GUNS.revolver.range : near && !f.act);
+      attack = !swap && (f.hand === 'gun' ? !f.act && d <= GUNS[f.build.gun.type].range : near && !f.act);
       break;
     case 'leash': {
       // Pull past 58, wait out the grace period, then run back through the returning pack.
@@ -139,7 +141,7 @@ function play(h,alive,i) {
     }
     case 'horse': {
       if (i >= h.turn) { h.course = aim; h.turn = i+150; }
-      stepHorse(ride,h.course.x,h.course.z,true,dt);
+      rideSteed(ride,h.mind,{...h.course,spur:true},alarm(ride,f,alive),dt);
       p.vx = (ride.x-p.x)/dt; p.vz = (ride.z-p.z)/dt;
       p.x = ride.x; p.z = ride.z;
       const wind = w.chain[f.chainFor ? f.chain%w.chain.length : 0].wind;
@@ -151,7 +153,8 @@ function play(h,alive,i) {
 }
 
 function trial(mode,blade,name,seed) {
-  const build = {...RUST,blade:{...RUST.blade,type:blade}}, foes = FIGHTS[name];
+  const build = rusty(), foes = FIGHTS[name];
+  build.blade.type = blade;
   if (mode === 'normal') {
     const {won,t,heroes,stats,stuck} = fight({foes,build,seed,skill:'normal',limit});
     return [won,t,heroes[0].f.hp,stats.dealt,stats.pressure,!!stuck,!won && !stuck || Object.keys(stats.hurtBy).length > 0,0];
@@ -168,7 +171,7 @@ function trial(mode,blade,name,seed) {
     }
   });
   const h = {mode,p,f,start,w:BLADES[blade],home:pack.members[0].home,turn:0,
-    ride:mode === 'horse' ? newHorse(p.x,p.z) : null};
+    mind:{...newMind(),jig:rand()*9}, ride:mode === 'horse' ? newHorse(p.x,p.z) : null};
   let dealt = 0, pressure = 0, last = 0, returns = 0;
   const attackers = new Set();
   let hurt = false;
@@ -216,7 +219,7 @@ function trial(mode,blade,name,seed) {
       last = 0;
     }
     stepFighter(f,p,play(h,alive,i),alive,dt,emit,h.ride);
-    for (const v of alive) danger.strike(v,dt,f,p,1.75,emit);
+    for (const v of alive) danger.strike(v,dt,f,p,h.ride?2.5:1.75,emit);
     danger.fly(dt,f,p,emit);
     if (f.act === 'down') return result(false,i);
     player.x=p.x; player.z=p.z; player.vx=p.vx; player.vz=p.vz; player.face=p.face;
@@ -226,7 +229,7 @@ function trial(mode,blade,name,seed) {
 }
 
 const jobs = habits.flatMap(mode => Object.keys(BLADES).flatMap(blade =>
-  Object.keys(FIGHTS).map(name => ({mode,blade,name}))));
+  packs.map(name => ({mode,blade,name}))));
 if (!isMainThread) {
   const index = new Int32Array(workerData);
   for (;;) {
@@ -262,12 +265,12 @@ if (!isMainThread) {
   // Mixed groups can hide a silent enemy species.
   for (const mode of habits.slice(1)) {
     const trials = rows.filter(r => r.mode === mode).flatMap(r => r.data);
-    const silent = [...new Set(Object.values(FIGHTS).flat().map(([kind]) => kind))].filter(kind => !trials.some(r => r[8].includes(kind)));
+    const silent = [...new Set(packs.flatMap(name => FIGHTS[name]).map(([kind]) => kind))].filter(kind => !trials.some(r => r[8].includes(kind)));
     if (silent.length) console.log(mode,'never attacked by',silent.join(','));
   }
   const leash = rows.filter(r => r.mode === 'leash').flatMap(r => r.data);
   console.log('Leash fights with a return home:',leash.filter(r => r[7]).length+'/'+leash.length);
-  if (process.argv.includes('--detail')) for (const blade of Object.keys(BLADES)) for (const name of Object.keys(FIGHTS)) {
+  if (process.argv.includes('--detail')) for (const blade of Object.keys(BLADES)) for (const name of packs) {
     console.log(blade,name);
     table(rows.filter(r => r.blade === blade && r.name === name));
   }

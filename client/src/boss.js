@@ -32,6 +32,7 @@ export class BossView {
 
   tell({ phase, parts, broken, hung, awake }) {
     Object.assign(this, { parts, hung, awake });
+    if (parts.arm < 0.5) this.body.wear('arm');
     for (const part of Object.keys(broken)) if (!this.broken[part]) this.shatter(part, phase);
     this.broken = broken;
     this.phase = phase;
@@ -52,6 +53,7 @@ export class BossView {
         this.world.shake(this.f.x, this.f.z, 0.7);
         if (m.part !== 'gallows') this.say('break');
         if (m.part === 'legL') this.body.breakPart('leg');
+        if (m.part === 'legR') this.body.breakPart('legR');
       }
       if (m.e === 'phase') { this.say(m.phase === 3 ? 'tear' : 'wake'); this.world.shake(this.f.x, this.f.z, 0.5); }
       return;

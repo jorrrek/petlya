@@ -1,0 +1,48 @@
+.knots-body { display: flex; flex-direction: column; }
+.knots-xp { flex: none; height: 3px; margin-top: -1px; background: var(--line); }
+.knots-xp i { display: block; height: 100%; background: var(--brass); transform-origin: left; }
+.knots .knots-sum { flex: none; padding-top: 6px; font-size: 16px; text-align: center; color: var(--bone); }
+.knots-ropes { display: grid; flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-height: 0; }
+.knots-branch { display: flex; flex-direction: column; align-items: center; min-height: 0; border-left: 1px solid #24221f; text-align: center; }
+.knots-branch:first-child { border-left: 0; }
+.knots-branch h3 { margin-top: 8px; font: 400 20px/1.2 var(--serif); letter-spacing: 0.08em; color: var(--text); }
+.knots-branch small { font-size: 14px; color: var(--worn); }
+.knots-branch svg { flex: 1; width: 100%; min-height: 0; overflow: visible; }
+.rope { fill: none; stroke: #3a352d; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 5 3; }
+.rope.tied { stroke: #a88b58; }
+.knot { cursor: pointer; }
+.knot .reach { fill: transparent; }
+.knot .body { fill: #1d1b18; stroke: #4a443a; stroke-width: 2.5; }
+.knot .turn { fill: none; stroke: #4a443a; stroke-width: 2; }
+.knot text { fill: #8f887b; font: 14px var(--narrow); text-anchor: middle; paint-order: stroke; stroke: #0d0d0e; stroke-width: 4; }
+.knot.free .body { fill: #2f2a20; stroke: #e2cfa0; }
+.knot.free .turn { stroke: #a8936a; }
+.knot.free text { fill: #f3ead6; font-weight: 700; }
+.knot.tied .body { fill: #8f6f3f; stroke: #e0c48c; }
+.knot.tied .turn { stroke: #4d3617; }
+.knot.tied text { fill: #ecd6a6; }
+.butcher .knot.tied .body { fill: #7d1f1a; stroke: #d2685c; }
+.hanged .knot.tied .body { fill: #4a5560; stroke: #b9c7d2; }
+.knot.picked .body { stroke: #fff; stroke-width: 4; }
+.knot.picked .reach { stroke: #c9a86a; stroke-width: 1.5; stroke-dasharray: 4 5; }
+.knots footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 20px; min-height: 92px; padding-top: 8px; border-top: 1px solid var(--line); }
+.knots-words h3 { font: 400 22px/1.2 var(--serif); color: var(--text); }
+.knots-words p { margin-top: 3px; font: 400 17px/1.35 var(--serif); color: #ece3d0; }
+.knots-words small { font-size: 14px; color: var(--brass); }
+.knots-acts { display: flex; flex: none; gap: 8px; }
+.knots-acts .act { min-width: 150px; }
+.knots-picks { display: none; }
+.flat .knots-picks { display: flex; flex: none; justify-content: center; gap: 6px; padding-top: 4px; }
+.menu .knots-pick { min-height: 40px; padding: 0 18px; border: 1px solid var(--iron); background: transparent; color: var(--worn); font: 400 17px var(--serif); }
+.menu .knots-pick[aria-pressed='true'] { border-color: var(--brass); color: var(--text); background: #2a241a; }
+.flat .knots-ropes { grid-template-columns: minmax(0, 1fr); }
+.flat .knots-branch { border-left: 0; }
+.flat .knots-branch.off, .flat .knots-branch h3, .flat .knots-branch small, .flat .knots-sum { display: none; }
+@media (max-height: 520px) {
+  .knot text { font-size: 15px; }
+  .knots footer { gap: 10px; min-height: 62px; padding-top: 4px; }
+  .knots-words h3 { font-size: 16px; }
+  .knots-words p { margin-top: 0; font-size: 14px; line-height: 1.25; }
+  .knots-words small { font-size: 12px; }
+  .knots-acts .act { min-width: 108px; max-width: 130px; }
+}

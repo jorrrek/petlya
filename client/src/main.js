@@ -1,5 +1,9 @@
 // Puts the game together: the picture, the world, the body, the wire, and one loop that drives them all.
 import * as THREE from 'three';
+import { buildRuins } from './ruins.js';
+import { createFolk } from './folk.js';
+import { createTree } from './tree.js';
+import { CAMPFIRE } from '../../shared/yard.js';
 import { ACT, FOES } from '../../shared/foes.js';
 import { HORSE } from '../../shared/move.js';
 import { CAMPS } from '../../shared/layout.js';
@@ -16,6 +20,8 @@ import { createCrowd } from './crowd.js';
 import { Foes } from './foes.js';
 import { createFx } from './fx.js';
 import { createInput } from './input.js';
+import { createCompass } from './compass.js';
+import { buildLitter } from './litter.js';
 import { Surface, buildGrass, buildGround, buildProps } from './land.js';
 import { loadKit } from './load.js';
 import { shared } from './look.js';
@@ -30,6 +36,7 @@ import { createUI } from './ui.js';
 import { createWonders } from './wonders.js';
 
 const phone = matchMedia('(pointer: coarse)').matches;
+if (phone) document.documentElement.classList.add('touch'); // the right buttons at once, not after the first tap
 const canvas = document.getElementById('view');
 const ui = createUI(), audio = createAudio(), input = createInput(canvas), map = createMap(document.getElementById('ui'));
 input.show({ combat: true });
@@ -60,14 +67,18 @@ const kit = await loadKit({ phone, report: (p) => ui.loading(p * 0.95) });
 
 const surface = new Surface(phone ? 20 : 28), height = surface.at, eye = createCamera(renderer, height);
 const feet = new THREE.Vector4(0, 0, 0, 1.3);
-const town = buildTown({ planks: kit.planks }), traces = buildTraces({ planks: kit.planks, ground: height, phone });
+const town = buildTown({ planks: kit.planks }), ruins = buildRuins({ planks: kit.planks }), traces = buildTraces({ planks: kit.planks, ground: height, phone });
 const air = new Air(scene, { shadows: phone ? 1024 : 2048, lights: phone ? 2 : 4 });
 const fx = createFx(scene, { ground: height, phone });
 const fires = [...town.fires, ...CAMPS.map((c) => ({ x: c.x, y: height(c.x, c.z) + 0.15, z: c.z }))];
 fires.forEach((f) => fx.flame(f));
-air.lamps = [...town.lamps, ...fires.map((f) => ({ x: f.x, y: f.y + 0.9, z: f.z, fire: true }))];
+const LAMPS = [...town.lamps, ...fires.map((f) => ({ x: f.x, y: f.y + 0.9, z: f.z, fire: true }))];
+/** The merchant's lantern moves with him from day to day. */
+const lights = () => { air.lamps = folk.lamp ? [...LAMPS, folk.lamp] : LAMPS; };
+air.lamps = LAMPS;
+const litter = buildLitter({ surface, feet, phone });
 const mist = new Mist(phone ? 14 : 30), motes = new Motes(phone ? 260 : 600);
-scene.add(buildGround(kit, surface), buildGrass(phone ? 20000 : 60000, feet, surface), buildProps(kit.props), town.group, traces.group, mist.mesh, motes.points);
+scene.add(buildGround(kit, surface), buildGrass(phone ? 20000 : 60000, feet, surface), buildProps(kit.props), litter.group, town.group, ruins.group, traces.group, mist.mesh, motes.points);
 const DUST = new THREE.Color(0x8d8375);
 const bell = buildBell(height);
 scene.add(bell.group);
@@ -112,7 +123,7 @@ const foes = new Foes({
   body(id) { return (id === net.id ? player?.hero : crowd.all.get(id)?.hero)?.group.position; },
   bar(id, point, hp, seen) {
     const at = eye.screen(point);
-    ui.foe(id, { x: at.x, y: at.y, hp, w: 26 + FOES[foes.get(id).kind].r * 44, visible: seen && at.seen });
+    ui.foe(id, { x: at.x, y: at.y, hp, w: (26 + FOES[foes.get(id).kind].r * 44) * (foes.get(id).elite ? 1.7 : 1), visible: seen && at.seen });
   },
   unbar: (id) => ui.dropFoe(id),
 });
@@ -122,6 +133,7 @@ const ambient = createAmbient({ scene, height, motes, phone, audio, camera: eye.
 const knell = () => { bell.ring(); (audio.knell ?? audio.bell)(ear(bell.group.position.x, bell.group.position.z)); };
 const noose = (id) => (foes.boss?.boss.hung === id ? foes.boss.boss.neck : null);
 const crowd = createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audio, ui, eye, ear, hoof, height });
+const folk = createFolk({ kit, scene, height, planks: kit.planks, ui });
 const horse = new Horse(kit);
 horse.onHoof = hoof(true);
 
@@ -153,6 +165,7 @@ const NEWS = {
       fx.burst(m.r, { ...at, r: 1 + 0.45 * m.n });
       audio.reaction(m.r, ear(f.x, f.z));
       shake(f.x, f.z, 0.15 + 0.12 * m.n);
+      if (mine) player.reacted();
       if (mine && m.heal) player.heal(m.heal);
     }
     if (m.pin) fx.slam({ x: f.x, z: f.z, power: 0.4 });
@@ -173,10 +186,11 @@ const net = createNet(who, {
   hello(m, again) {
     roster.join(m.name);
     if (again && loot) return loot.market.access(m);
-    loot = createLoot({ mountGame: { horse, input, eye, ambient, access: m, player: () => player }, scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
-    player = createPlayer({ knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
+    loot = createLoot({ folk, mountGame: { horse, input, eye, ambient, access: m, player: () => player }, scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
+    player = createPlayer({ mates: () => roster.friends(), allied: (id) => roster.allied(id), perks: () => tree.perks, crowd, knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
     player.enter(m.s);
     for (const o of early.splice(0)) loot.hear(o);
+    lights();
     chat.show();
     begin();
   },
@@ -187,7 +201,11 @@ const net = createNet(who, {
   other(m) {
     if (m.t === 'team') return roster.team(m);
     if (m.t === 'chat' || m.t === 'chatSlow') return chat.receive(m);
+    if (m.t === 'growth') return grow(m);
+    if (m.t === 'pool') return void (pool = m.n);
+    if (m.t === 'struck') return player?.struck(m);
     if (loot) loot.hear(m); else early.push(m);
+    if (m.t === 'roamer' && loot) lights();
   },
   deed: (id, d) => crowd.deed(id, d),
   foes: (rows, at) => foes.tell(rows, at),
@@ -199,9 +217,19 @@ const net = createNet(who, {
   },
 });
 
-const roster = createRoster(document.getElementById('ui'), net, () => player, () => map.isOpen || loot?.bag.isOpen, map, ui);
-const speechAt = new THREE.Vector3();
-const chat = createChat(document.getElementById('ui'), net, input, () => player && !map.isOpen && !loot.bag.isOpen, (id) => {
+const roster = createRoster(document.getElementById('ui'), net, () => player, () => map.isOpen || loot?.bag.isOpen || loot?.store.isOpen || tree.isOpen, map, ui);
+const tree = createTree(document.getElementById('ui'), net, { audio, blocked: () => !player || map.isOpen || loot.bag.isOpen || loot.store.isOpen, atFire: () => Math.hypot(player.me.x - CAMPFIRE.x, player.me.z - CAMPFIRE.z) < 8 });
+let pool = null;
+const compass = createCompass(document.getElementById('ui'), { phone, onOpen: () => player && map.open() });
+/** Experience and knots. */
+function grow(m) {
+  const changed = tree.hear(m);
+  if (changed) player?.learn();
+  if (m.level) { audio.sharp(); ui.say(`Уровень ${m.level}. Можно завязать узел.`); }
+  if (m.tied) { audio.coin({ near: 1 }); ui.say(`${m.tied}: завязано.`); }
+}
+const speechAt = new THREE.Vector3(), lead = new THREE.Vector3();
+const chat = createChat(document.getElementById('ui'), net, input, () => player && !map.isOpen && !loot.bag.isOpen && !loot.store.isOpen && !tree.isOpen, (id) => {
   const self = id === net.id, hero = self ? player?.hero : crowd.all.get(id)?.hero;
   if (!hero) return null;
   speechAt.copy(hero.group.position);
@@ -245,7 +273,13 @@ function frame(now) {
   const rest = !player.riding && town.fires.some((f) => Math.hypot(f.x - me.x, f.z - me.z) < 6);
   player.update(dt, rest);
   crowd.update(dt, net, me);
+  folk.update(dt, me);
   loot.update(dt, shared.time.value, night, me);
+  tree.show(!map.isOpen && !loot.bag.isOpen && !loot.store.isOpen);
+  const mates = roster.friends();
+  ui.party(mates.length ? { state: 'joined', members: mates } : null);
+  ui.pool(mates.length ? pool : null);
+  ui.down(loot.lying);
   wonders.update(dt);
   fx.marks(foes.update(dt, net.shown, me));
   const giant = foes.boss && !foes.boss.hidden && foes.boss.track.length && foes.boss.sunk < 4 ? foes.boss : null;
@@ -258,20 +292,23 @@ function frame(now) {
   roster.update();
 
   if (night > 0.5 !== wasNight) { if (night > 0.5 && wasNight !== null) audio.bell(); wasNight = night > 0.5; }
-  feet.set(me.x, me.z, 0, player.riding ? 1.9 : 1.1);
+  feet.set(me.x, me.z, player.riding ? Math.abs(player.steed.v) : Math.hypot(me.vx, me.vz), player.riding ? 1.9 : 1.1);
   air.update(dt, player.hero.group.position, night);
   town.setNight(night);
   traces.update(shared.time.value);
   mist.update(dt, eye.focus, air, height);
   ambient.update(dt, me, night, heat > 0 || map.isOpen || loot.bag.isOpen || player.fighter.hp <= 0);
   motes.update(dt, air, renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(eye.camera.fov / 2))));
+  litter.update(me, air, renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(eye.camera.fov / 2))));
   auras.update(dt, shared.time.value, night, me);
   fx.update(dt, night, eye.camera);
   audio.update(dt, { night, speed, riding: player.riding, danger: mood(dt, night, speed) });
   const here = placeAt(me.x, me.z);
   if (here !== place) ui.place((place = here));
-  if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: roster.friends(), graves: [...loot.graves.values()].filter((g) => g.own), known });
-  if (input.take('bag')) loot.toggle();
+  const busy = map.isOpen || loot.bag.isOpen || loot.store.isOpen || tree.isOpen, own = [...loot.graves.values()].filter((g) => g.own);
+  compass.update(dt, { me, friends: mates, graves: own, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, riding: player.riding, hidden: busy || !!document.querySelector('.death'), boss: !!giant?.boss.awake, project: (x, z) => eye.screen(lead.set(x, height(x, z) + 1, z)) });
+  if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: mates, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, graves: [...loot.graves.values()].filter((g) => g.own), known });
+  if (input.take('bag') && !tree.isOpen) loot.toggle();
 
   renderer.render(scene, eye.camera);
 }
@@ -282,7 +319,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.ta
 function begin() {
   last = performance.now() / 1000;
   renderer.setAnimationLoop(frame);
-  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   I сумка   M карта   G монета   T рядом   Shift+T всем');
+  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   G монета   T рядом   Shift+T всем');
   setTimeout(() => ui.hint(null), 16000);
   if (location.hash === '#dev') window.game = { ambient, loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }

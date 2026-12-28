@@ -79,8 +79,8 @@ export function stepHorse(h, ix, iz, spur, dt) {
   else drive(h, null, 0, 1, dt);
 }
 
-/** Runs towards the angle `way` wishing to go at speed `goal`; with no way it coasts to a stop. */
-function drive(h, way, goal, zeal, dt) {
+/** Runs towards the angle `way` wishing to go at speed `goal`; with no way it coasts to a stop. weighty: the turn itself gathers and dies out, as a living body turns. */
+export function drive(h, way, goal, zeal, dt, weighty = false) {
   h.recovery = Math.max(0, h.recovery - dt);
   if (h.jump > 0) {
     h.jump = Math.max(0, h.jump - dt);
@@ -98,9 +98,12 @@ function drive(h, way, goal, zeal, dt) {
     goal = h.skid ? 1.5 : goal * (1 - 0.4 * smooth(0.5, 1.9, sharp));
     rate = goal > h.v ? HORSE.accel * zeal : HORSE.brake * (h.skid ? 1 : 0.6);
     const agile = HORSE.turnSlow + (HORSE.turnFast - HORSE.turnSlow) * smooth(2, HORSE.gallop, h.v);
-    turned = clamp(diff, -agile * dt, agile * dt);
+    if (weighty) {
+      h.spin = toward(h.spin ?? 0, clamp(diff * 5, -agile, agile), (h.v > 5 ? 9 : 16) * dt);
+      turned = Math.abs(h.spin * dt) > sharp ? diff : h.spin * dt;
+    } else turned = clamp(diff, -agile * dt, agile * dt);
     h.face = wrap(h.face + turned);
-  } else h.skid = false;
+  } else { h.skid = false; h.spin = 0; }
   h.v = toward(h.v, goal, rate * dt);
 
   const pull = dt > 0 ? clamp((turned / dt) * h.v * 0.02, -0.3, 0.3) : 0;

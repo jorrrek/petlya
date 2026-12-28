@@ -21,7 +21,7 @@
 .market button:disabled { color: #aa9983; }
 .market .purse {
   position: absolute;
-  top: calc(var(--top) + 52px);
+  top: var(--top);
   right: var(--right);
   background: transparent;
   border: none;
@@ -88,11 +88,11 @@
 .den-sign span { font-size: 15px; }
 .den-price { display: flex; gap: 4px; }
 .den-price i { border: 1px solid #f3c477; background-color: #1d140b9e; }
-.market .change-mount, .market .grab { position: absolute; top: calc(var(--top) + 149px); right: var(--right); }
-.market .dev-open, .dev-tools { position: absolute; left: var(--left); top: calc(var(--top) + 65px); }
-.market .dev-open { left: calc(var(--left) + 134px); }
+.market .change-mount, .market .grab { position: absolute; top: calc(var(--top) + 96px); right: var(--right); min-height: 40px; }
+.market .dev-open, .dev-tools { position: absolute; }
+.market .dev-open { top: var(--top); right: calc(var(--right) + 112px); opacity: 0.7; font-size: 14px; }
+.dev-tools { right: var(--right); top: calc(var(--top) + 44px); }
 .dev-tools {
-  top: calc(var(--top) + 108px);
   width: min(358px, 94vw);
   grid-template-columns: repeat(2, 1fr);
   display: grid;
@@ -115,11 +115,12 @@
 .dev-tools small { font-size: 15px; }
 .dev-tools small:nth-of-type(2) { border-top: 1px solid var(--iron); padding-top: 6px; }
 @media (any-pointer: coarse) {
-  .market .purse { top: var(--top); right: calc(var(--right) + 124px); transform-origin: top right; scale: .72; }
-  .market .change-mount, .market .grab { top: calc(var(--top) + 32px); right: auto; left: calc(var(--left) + 136px); }
-  .market .dev-open { top: calc(var(--top) + 117px); left: var(--left); }
+  .market .purse { right: calc(var(--right) + 60px); transform-origin: top right; scale: .72; }
+  .market .change-mount, .market .grab { top: calc(var(--top) + 62px); right: calc(var(--right) + 148px); }
+  .market .dev-open { right: calc(var(--right) + 138px); }
   .dev-tools {
     top: 50%;
+    right: auto;
     left: 50%;
     transform: translate(-50%, -50%);
     max-height: 90dvh;
@@ -131,8 +132,4 @@
   .dev-tools button { padding: 3px 6px; font-size: 15px; }
   .dev-tools small { align-self: center; }
   .den-sign { gap: 4px; padding: 5px 16px; }
-}
-@media (max-width: 470px) {
-  .market .purse { top: calc(var(--top) + 80px); right: var(--right); }
-  .market .grab, .market .change-mount { top: calc(var(--top) + 75px); left: calc(var(--left) + 82px); }
 }

@@ -1,4 +1,5 @@
 import { CURSED_STASHES, CURSED_TRAILS } from './cursed.js';
+import { OUT_STASHES, OUT_TRAILS } from './outskirts.js';
 
 /** Closed or there-and-back walks for small groups. Points are 8 to 25 m apart. */
 export const TRAILS = [
@@ -103,5 +104,5 @@ export const REFUGES = [
   { x: 15, z: 115 }, { x: 221, z: 118 }, { x: 102, z: 232 },
 ];
 
-TRAILS.push(...CURSED_TRAILS);
-STASHES.push(...CURSED_STASHES);
+TRAILS.push(...CURSED_TRAILS, ...OUT_TRAILS);
+STASHES.push(...CURSED_STASHES, ...OUT_STASHES);

@@ -6,7 +6,6 @@ import '@fontsource/pt-sans-narrow/700.css';
 const PLACE_MS = 3500;
 const FADE_MS = 1200;
 const DEFAULT_NAME = 'Бродяга'; // same fallback as the server
-const ROUNDS = ['plain', 'fire', 'rot', 'storm', 'blood'];
 const SVG = 'http://www.w3.org/2000/svg';
 const SAY_MS = 3000;
 const GOODS_MS = 3000;
@@ -27,7 +26,6 @@ const WEAPONS = {
 };
 const BANDAGE = icon('<path d="M4.500 15.500 15.500 4.500a2.800 2.800 0 0 1 4 4L8.500 19.500a2.800 2.800 0 0 1-4-4zM9 11l4 4M11 9l4 4"/>');
 const GOODS = [['ash', 'Пепел'], ['hide', 'Шкуры'], ['bone', 'Кости'], ['brand', 'Клеймо']];
-const PARTY_TEXT = { idle: 'Объединиться', near: 'Объединиться', asked: 'Ждём ответа', wanted: 'Зовут в отряд', joined: 'Отряд' };
 
 // The cut noose: a wrapped knot and a loop severed on one side, strands frayed.
 const NOOSE = `
@@ -98,33 +96,52 @@ function ghostBar(className, parent) {
   return bar;
 }
 
-// In-game buttons never keep focus: the game ignores keys pressed on a focused button.
-function gameButton(className, parent) {
-  const button = el('button', className, parent);
-  button.type = 'button';
-  button.tabIndex = -1;
-  button.addEventListener('mousedown', (e) => e.preventDefault());
-  return button;
+// Every gun shows its rounds the way it keeps them. A hot round glows with the element of the gun.
+function round(root, at, r, kind, el) {
+  svg('circle', { ...at, r, class: 'chamber' }, root);
+  if (!kind) return;
+  svg('circle', { ...at, r: r - 1.5, class: `round ${kind} ${el}` }, root);
+  svg('circle', { ...at, r: r * 0.3, class: 'primer' }, root);
 }
-
-// A revolver cylinder seen from behind; chamber 0 sits at the top, the rest follow clockwise.
-function drawCylinder(root, rounds) {
-  const n = rounds.length;
-  const orbit = 30;
-  const radius = Math.min(10.5, orbit * Math.sin(Math.PI / n) - 2);
-  root.replaceChildren();
-  svg('circle', { class: 'drum', r: orbit + radius + 4 }, root);
-  svg('circle', { class: 'pin', r: 5 }, root);
-  svg('path', { class: 'sear', d: `M-4 ${-orbit - radius - 11}h8l-4 6z` }, root);
-  rounds.forEach((kind, i) => {
-    const angle = (i / n) * Math.PI * 2 - Math.PI / 2;
-    const at = { cx: (Math.cos(angle) * orbit).toFixed(2), cy: (Math.sin(angle) * orbit).toFixed(2) };
-    svg('circle', { ...at, r: radius, class: 'chamber' }, root);
-    if (!ROUNDS.includes(kind)) return;
-    svg('circle', { ...at, r: radius - 1.5, class: `round ${kind}` }, root);
-    svg('circle', { ...at, r: radius * 0.3, class: 'primer' }, root);
-  });
-}
+const MAGAZINES = {
+  // A cylinder seen from behind: chamber 0 sits at the top, the rest follow clockwise.
+  revolver(root, rounds, el) {
+    const n = rounds.length, orbit = 27, radius = Math.min(10, orbit * Math.sin(Math.PI / n) - 2);
+    svg('circle', { class: 'drum', r: orbit + radius + 3 }, root);
+    svg('circle', { class: 'pin', r: 5 }, root);
+    rounds.forEach((kind, i) => {
+      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+      round(root, { cx: (Math.cos(a) * orbit).toFixed(2), cy: (Math.sin(a) * orbit).toFixed(2) }, radius, kind, el);
+    });
+  },
+  // Two clips; the next round is on top, and the hands take turns.
+  pistols(root, rounds, el) {
+    const rows = Math.ceil(rounds.length / 2), step = Math.min(11, 66 / rows);
+    for (const side of [-1, 1]) svg('path', { class: 'drum', d: `M${side * 15 - 10} -36h20v72h-20z` }, root);
+    rounds.forEach((kind, i) => {
+      const x = (i % 2 ? 1 : -1) * 15 - 7.5, y = -33 + Math.floor(i / 2) * step;
+      svg('rect', { x, y, width: 15, height: step - 2, rx: 2.5, class: kind ? `round ${kind} ${el}` : 'chamber' }, root);
+    });
+  },
+  // Two barrels broken open. More than two shells wait on the belt below.
+  sawnoff(root, rounds, el) {
+    svg('path', { class: 'drum', d: 'M-38 -20a19 19 0 0 1 38 0a19 19 0 0 1 38 0v14a19 19 0 0 1 -38 0a19 19 0 0 1 -38 0z' }, root);
+    rounds.forEach((kind, i) => {
+      if (i < 2) round(root, { cx: i ? 19 : -19, cy: -13 }, 15, kind, el);
+      else svg('rect', { x: -36 + (i - 2) * 16, y: 16, width: 11, height: 20, rx: 2, class: kind ? `round ${kind} ${el}` : 'chamber' }, root);
+    });
+  },
+  // One ball down a long barrel.
+  musket(root, rounds, el) {
+    svg('path', { class: 'drum', d: 'M-14 -38h28v62a14 14 0 0 1 -28 0z' }, root);
+    round(root, { cx: 0, cy: 22 }, 11.5, rounds[0], el);
+    for (let i = 1; i < rounds.length; i++) round(root, { cx: 27, cy: 22 - (i - 1) * 19 }, 7, rounds[i], el);
+  },
+};
+const arc = (from, to, r) => {
+  const at = (u) => { const a = u * Math.PI * 2 - Math.PI / 2; return `${(Math.cos(a) * r).toFixed(2)} ${(Math.sin(a) * r).toFixed(2)}`; };
+  return `M${at(from)}A${r} ${r} 0 ${to - from > 0.5 ? 1 : 0} 1 ${at(to)}`;
+};
 
 export function createUI() {
   const root = document.getElementById('ui');
@@ -149,10 +166,15 @@ export function createUI() {
   });
 
   const gunBox = el('div', 'gun', hud);
-  const drum = svg('svg', { viewBox: '-50 -52 100 100', 'aria-hidden': 'true' }, gunBox);
+  const drum = svg('svg', { viewBox: '-52 -52 104 104', 'aria-hidden': 'true' }, gunBox);
+  const rounds = svg('g', {}, drum), clock = svg('g', { class: 'reload' }, drum);
+  svg('circle', { r: 47, class: 'reload-way' }, clock);
+  const luckyArc = svg('path', { class: 'reload-luck' }, clock), handArc = svg('path', { class: 'reload-hand' }, clock);
   const gunLine = el('div', 'gun-line', gunBox);
   const heldIcon = el('span', 'held', gunLine);
+  const gunCount = el('b', 'gun-count', gunLine);
   const gunName = el('span', 'gun-name', gunLine);
+  const gunCall = el('div', 'gun-call', gunBox);
   const skillBox = el('div', 'skills', gunBox);
   const skillMarks = ['E', 'R'].map((key) => {
     const node = el('div', 'skill', skillBox);
@@ -170,10 +192,7 @@ export function createUI() {
   const poolBox = el('div', 'pool', crown);
 
   const partyBox = el('div', 'party', hud);
-  const partyButton = gameButton('party-ask', partyBox);
   const partyList = el('ul', '', partyBox);
-  let askParty = null;
-  partyButton.addEventListener('click', () => askParty?.());
 
   const goodsBox = el('dl', 'goods', hud);
   const goodsCells = GOODS.map(([key, label]) => {
@@ -300,7 +319,16 @@ export function createUI() {
     },
 
     hint(text) {
-      setText(hint, text);
+      // A list of keys is told apart by its wide gaps and laid out one key to a plate.
+      const keys = text?.split(/\s{3,}/) ?? [];
+      hint.classList.toggle('keys', keys.length > 3);
+      if (keys.length <= 3) return setText(hint, text);
+      hint.hidden = false;
+      hint.replaceChildren(...keys.map((part) => {
+        const node = document.createElement('span');
+        node.textContent = part;
+        return node;
+      }));
     },
 
     label(id, name, x, y, visible) {
@@ -347,14 +375,33 @@ export function createUI() {
       scarBar.style.transform = `scaleX(${dead})`;
     },
 
-    cylinder(rounds, gun) {
-      const label = gun?.name ?? gun ?? '';
-      const key = JSON.stringify([rounds, label]);
+    /** What the gun holds: { type, rounds: 'hot' | 'cold' | null for every place, el, name }. */
+    magazine({ type, rounds: list, el: element, name }) {
+      const key = JSON.stringify([type, list, element, name]);
       if (key === shownRounds) return;
       shownRounds = key;
       gunBox.hidden = false;
-      drawCylinder(drum, rounds);
-      setText(gunName, label);
+      rounds.replaceChildren();
+      MAGAZINES[type](rounds, list, element ?? 'plain');
+      const left = list.filter(Boolean).length;
+      gunCount.textContent = `${left}/${list.length}`;
+      gunCount.classList.toggle('empty', left === 0);
+      setText(gunName, name);
+    },
+    /** The way of a reload, 0 to 1, with the moment worth pressing; null when nothing is being loaded. */
+    reload(u, [from, to] = [0, 0], tried = false) {
+      const at = u === null ? null : Math.round(unit(u) * 100) / 100;
+      changed(clock, at === null ? '' : `${at}|${tried}`, () => {
+        gunBox.classList.toggle('loading-gun', at !== null);
+        const now = at !== null && !tried && at >= from && at <= to;
+        gunCall.textContent = at === null ? '' : now ? 'Жми удар!' : 'Перезарядка';
+        gunCall.classList.toggle('now', now);
+        if (at === null) return;
+        clock.classList.toggle('missed', tried);
+        clock.classList.toggle('now', now);
+        luckyArc.setAttribute('d', arc(from, to, 47));
+        handArc.setAttribute('d', arc(0, Math.min(0.999, Math.max(0.01, at)), 47));
+      });
     },
 
     fade(on) {
@@ -566,12 +613,6 @@ export function createUI() {
         root.classList.toggle('has-party', Boolean(state));
       });
       if (!state) return;
-      askParty = state.ask;
-      const mode = state.state in PARTY_TEXT ? state.state : 'idle';
-      changed(partyButton, mode, () => {
-        partyButton.className = `party-ask ${mode}`;
-        partyButton.textContent = PARTY_TEXT[mode];
-      });
       const members = state.members ?? [];
       changed(partyList, members.map((m) => m.name).join('\n'), () => {
         partyList.replaceChildren(...members.map((member) => {

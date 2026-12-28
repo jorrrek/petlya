@@ -1,14 +1,18 @@
+import * as out from './outskirts.js';
 import { CURSED_DRESSING as pieces, CURSED_SPAWNS as packs } from './cursed.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLACES, ROADS, CURSED_Z, EDGE, PROPS, TREES, ROCKS, GRAVES, BUILDINGS, roadDistance } from './world.js';
-import { POIS, DRESSING, CAMPS, SPAWNS } from './layout.js';
+import { WAY_DRESSING } from './wayside.js';
+import { POIS, DRESSING as dressing, CAMPS, SPAWNS as spawns } from './layout.js';
 
+const DRESSING = dressing.filter(p => !out.OUT_DRESSING.includes(p) && !WAY_DRESSING.includes(p));
+const SPAWNS = spawns.filter(p => !out.OUT_SPAWNS.includes(p));
 const { town, gallows, crossing } = PLACES;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const north = a => a.z < CURSED_Z;
 const range = (v, min, max) => assert.ok(v >= min && v <= max, `${v} outside [${min}, ${max}]`);
-const circles = [...PROPS, ...GRAVES, ...DRESSING.filter(o => o.r > 0)];
+const circles = [...PROPS, ...GRAVES, ...dressing.filter(o => o.r > 0)];
 const solids = [...circles, ...BUILDINGS];
 const places = Object.values(PLACES).filter(p => p.name);
 
@@ -196,7 +200,7 @@ test('a pedestrian can walk from the crossing to every exact centre on a 1 m gri
     if (i >= width && !south[i - width]) visit(i - width);
     if (i < seen.length - width && !south[i]) visit(i + width);
   }
-  for (const p of [...POIS, ...SPAWNS, ...CAMPS]) {
+  for (const p of [...POIS, ...spawns, ...CAMPS]) {
     const corners = [Math.floor(p.x), Math.ceil(p.x)].flatMap(x =>
       [Math.floor(p.z), Math.ceil(p.z)].map(z => ({ x, z })));
     assert.ok(corners.some(a => seen[index(a.x, a.z)] &&

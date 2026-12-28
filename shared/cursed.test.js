@@ -1,3 +1,4 @@
+import * as out from './outskirts.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findPath, clearWay } from './nav.js';
@@ -28,8 +29,13 @@ const sized = (list,r) => list.map(p => ({...p,r}));
 const gates = signs.map(s => ({x:s.x+4.5,z:CURSED_Z}));
 const timber = fences.reduce((n,f) => n+1+segments(f.points).reduce((m,[a,b])=>m+Math.ceil(dist(a,b)/.8),0),0);
 const count = timber + signs.length + ropes.length + wires.flatMap(w=>w.posts).length;
-const added = [...pieces,...SOLID.slice(-count)];
-const fixed = [...DRESSING.filter(p=>!pieces.includes(p)),...SOLID.slice(0,-count),...YARD_SOLID,
+// traces.js appends outskirts timber after cursed timber, then posts, signs and ropes.
+const extra = out.OUT_FENCES.reduce((n,f) => n+1+segments(f.points).reduce((m,[a,b])=>m+Math.ceil(dist(a,b)/.8),0),0);
+const start = SOLID.length-count-extra-out.OUT_SIGNS.length-out.OUT_GIBBETS.length;
+const added = [...pieces,...SOLID.slice(start,start+timber),
+  ...SOLID.slice(start+timber+extra, start+count+extra-ropes.length),
+  ...SOLID.slice(start+count+extra-ropes.length+out.OUT_SIGNS.length,start+count+extra+out.OUT_SIGNS.length)];
+const fixed = [...DRESSING.filter(p=>!pieces.includes(p)),...SOLID.filter(p=>!added.includes(p)),...YARD_SOLID,
   ...sized(BONES.filter(p=>!bones.includes(p)),.3),...sized(STASHES.filter(p=>!loot.includes(p)),.5)];
 const fresh = [...added,...sized(bones,.4),...sized(loot,.6),...sized(wakes,.85),...sized(packs,.85)];
 const routes = lanes.flatMap(segments);

@@ -4,40 +4,59 @@ import path from 'node:path';
 import { PURSE } from '../shared/market.js';
 import { scatter } from './market.js';
 import { CURSED_WAKES } from '../shared/cursed.js';
+import { BLADES, GUNS } from '../shared/arsenal.js';
 import { BAG, PRICE, graft, graftTrouble, handOf, isRust, makeItem, rankOf, reforge, rusty } from '../shared/forge.js';
+import { levelOf } from '../shared/tree.js';
 import { STASHES } from '../shared/trails.js';
 import { CURSED_Z, DAY_LENGTH, PLACES, collide, nightness, placeAt } from '../shared/world.js';
 
 const REFILL = 2 * DAY_LENGTH * 1000; // ms until a hiding place is worth opening again
 const LIES = 600; // seconds a find stays on the ground
 const REACH = 3.6; // a little more than the client allows, for the road
-const SMITH = { x: 15, z: 172, r: 7 };
+const SMITH = { x: 12.5, z: 172, r: 7 };
 const GOODS = ['ash', 'hide', 'bone', 'brand'];
 const LOOT = {
-  coyote: { weapon: 0.03, goods: { hide: [0.8, 1, 1], bone: [0.5, 1, 1] } },
-  gunman: { weapon: 0.15, hand: 'gun', goods: { hide: [0.35, 1, 1], ash: [0.2, 1, 1] } },
-  cutter: { weapon: 0.15, hand: 'blade', goods: { hide: [0.35, 1, 1], ash: [0.2, 1, 1] } },
-  dead: { weapon: 0.1, goods: { ash: [0.85, 1, 2], bone: [0.3, 1, 1] } },
-  brute: { weapon: 1, luck: 1.4, goods: { ash: [1, 3, 5], hide: [1, 1, 3], bone: [1, 1, 3] } },
-  hangman: { weapon: 1, luck: 9, goods: { ash: [1, 8, 12], brand: [1, 1, 1] } },
+  coyote: { weapon: 0.015, goods: { hide: [0.8, 1, 1], bone: [0.5, 1, 1] } },
+  gunman: { weapon: 0.09, hand: 'gun', goods: { hide: [0.35, 1, 1], ash: [0.2, 1, 1] } },
+  cutter: { weapon: 0.09, hand: 'blade', goods: { hide: [0.35, 1, 1], ash: [0.2, 1, 1] } },
+  dead: { weapon: 0.05, goods: { ash: [0.85, 1, 2], bone: [0.3, 1, 1] } },
+  brute: { weapon: 0.6, luck: 0.8, goods: { ash: [1, 3, 5], hide: [1, 1, 3], bone: [1, 1, 3] } },
+  hangman: { weapon: 1, luck: 5, least: 3, goods: { ash: [1, 8, 12], brand: [1, 1, 1] } },
 };
-const PITY = 8; // kills without a weapon after which one is certain
+const PITY = 14; // kills without a weapon after which some plain one is certain
+const ELITE = { weapon: 0.55, luck: 1.5 };
 
 const none = () => ({ ash: 0, hide: 0, bone: 0, brand: 0 });
 const total = (goods) => GOODS.reduce((n, g) => n + (goods[g] ?? 0), 0);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+const count = (v) => Math.max(0, Number.isFinite(+v) ? +v : 0);
+const real = (item, slot) => !!item && typeof item === 'object' && item.id != null && (slot === 'blade' ? BLADES : slot === 'gun' ? GUNS : { ...BLADES, ...GUNS })[item.type] !== undefined && Array.isArray(item.rules) && Array.isArray(item.story?.owners);
+/** A save damaged by a crash or by hand must not take the server down. What makes no sense is laid aside in `odd`, never thrown away. */
+function sound(own) {
+  const rust = rusty(), odd = [...(Array.isArray(own.odd) ? own.odd : [])];
+  for (const slot of ['blade', 'gun']) if (!real(own[slot], slot)) { if (own[slot]) odd.push(own[slot]); own[slot] = rust[slot]; }
+  const bag = Array.isArray(own.bag) ? own.bag : [];
+  own.bag = bag.filter((i) => real(i));
+  odd.push(...bag.filter((i) => i && !real(i)));
+  own.goods = Object.fromEntries(GOODS.map((g) => [g, count(own.goods?.[g])]));
+  for (const k of ['coins', 'grabReady', 'streak', 'kills', 'xp', 'dry']) own[k] = count(own[k]);
+  if (!own.opened || typeof own.opened !== 'object') own.opened = {};
+  if (odd.length) own.odd = odd;
+  return own;
+}
+
 export class Loot {
   /** host: { players, realm, send(p, msg), all(msg, except), clock(), file, friends(p, q), rand } */
   constructor(host) {
-    Object.assign(this, { rand: Math.random, friends: () => false }, host);
+    Object.assign(this, { rand: Math.random, friends: () => false, waits: () => false }, host);
     this.drops = new Map();
     this.graves = new Map();
     this.serial = Date.now();
   }
 
   async restore() {
-    try { for (const g of JSON.parse(await fs.readFile(this.file, 'utf8'))) this.graves.set(g.id, g); } catch { /* the first evening: nobody has died yet */ }
+    try { for (const g of JSON.parse(await fs.readFile(this.file, 'utf8'))) if (g?.id != null && Array.isArray(g.items) && g.goods) this.graves.set(g.id, g); } catch { /* the first evening: nobody has died yet */ }
   }
   /** Graves are forever, so they go to the disk at once. Writes queue up behind each other. */
   keep() {
@@ -58,7 +77,7 @@ export class Loot {
 
   /** old: what the save file remembers. */
   arrive(p, old) {
-    p.own = { ...rusty(), bag: [], goods: none(), coins: 0, mount: 'horse', raccoon: false, grabReady: 0, streak: 0, opened: {}, dry: 4, kills: 0, ...(old.own ?? {}) };
+    p.own = sound({ ...rusty(), bag: [], goods: none(), coins: 0, mount: 'horse', raccoon: false, grabReady: 0, streak: 0, opened: {}, dry: 8, kills: 0, xp: 0, perks: [], ...(old.own ?? {}) });
     p.build = { blade: p.own.blade, gun: p.own.gun };
   }
   greet(p) {
@@ -123,6 +142,8 @@ export class Loot {
     this.tell(p);
   }
 
+  /** People who have been here for long are told where to look. */
+  luckOf(p) { return (levelOf(p.own.xp ?? 0).level / 18) * 1.5 + (this.night ? 0.4 : 0); }
   weapon(from, spot, luck, hand, least = 1) {
     return makeItem(this.rand, { id: this.id(), rank: Math.max(least, rankOf(this.rand, luck)), hand, from, place: placeAt(spot.x, spot.z), day: this.day });
   }
@@ -134,12 +155,12 @@ export class Loot {
     const { h } = this.realm.how, hand = h === 'charm' ? null : h;
     if (hand) { const w = p.own[hand]; if (!isRust(w)) w.story.kills++; }
     p.own.kills++;
-    scatter(this, f, f.kind === 'hangman' ? 8 : f.kind === 'brute' ? 4 : 1);
-    const greedy = p.build.blade.curse === 'greed' || p.build.gun.curse === 'greed', luck = (table.luck ?? 0) + (this.night ? 0.5 : 0) + (f.z < CURSED_Z ? 1 : 0) + (f.hunts ? 1.2 : 0);
+    scatter(this, f, f.kind === 'hangman' ? 8 : f.kind === 'brute' ? 4 : f.elite ? 3 : 1);
+    const greedy = p.build.blade.curse === 'greed' || p.build.gun.curse === 'greed', luck = (table.luck ?? 0) + this.luckOf(p) + (f.z < CURSED_Z ? 0.7 : 0) + (f.hunts ? 1 : 0) + (f.elite ? ELITE.luck : 0), chance = f.elite ? Math.max(ELITE.weapon, table.weapon) : table.weapon;
     const sure = p.own.dry >= PITY;
-    if (sure || this.rand() < table.weapon * (this.night ? 1.4 : 1) * (greedy ? 2 : 1) * (f.hunts ? 2 : 1)) {
+    if (sure || this.rand() < chance * (this.night ? 1.4 : 1) * (greedy ? 2 : 1) * (f.hunts ? 2 : 1)) {
       p.own.dry = 0;
-      this.lay({ item: this.weapon(f.kind, f, luck, table.hand, sure ? 2 : 1) }, f);
+      this.lay({ item: this.weapon(f.kind, f, luck, table.hand, table.least) }, f);
     } else p.own.dry++;
     const goods = {};
     for (const [g, [chance, a, b]] of Object.entries(table.goods)) if (this.rand() < chance) goods[g] = (a + Math.floor(this.rand() * (b - a + 1))) * (greedy ? 2 : 1);
@@ -151,8 +172,8 @@ export class Loot {
     if (!s || dist(s, this.at(p)) > REACH + 1 || this.openedBy(p).includes(id)) return;
     p.own.opened[id] = Date.now();
     this.send(p, { t: 'opened', id });
-    const luck = s.rank - 1 + (this.night ? 0.5 : 0) + (s.z < CURSED_Z ? 0.6 : 0), from = { x: s.x, z: s.z + 0.5 };
-    if (this.rand() < [0, 0.5, 0.85, 1][s.rank]) this.lay({ item: this.weapon(s.look, s, luck, null, s.rank === 3 ? 2 : 1) }, from, 1.5);
+    const luck = (s.rank - 1) * 0.8 + this.luckOf(p) + (s.z < CURSED_Z ? 0.5 : 0), from = { x: s.x, z: s.z + 0.5 };
+    if (this.rand() < [0, 0.35, 0.6, 1][s.rank]) this.lay({ item: this.weapon(s.look, s, luck, null, s.rank === 3 ? 2 : 1) }, from, 1.5);
     scatter(this, from, s.rank + 1);
     this.lay({ goods: { ash: s.rank + Math.floor(this.rand() * 3), hide: 1 + Math.floor(this.rand() * 2), bone: Math.floor(this.rand() * 3) } }, from, 1.2);
   }
@@ -164,7 +185,7 @@ export class Loot {
     const { own } = p, at = this.at(p);
     this.leaveDeal(p);
     own.streak++;
-    const level = [own.blade, own.gun].some((i) => i.curse === 'greed') ? 4 : Math.min(4, own.streak), goods = none(), items = [], lines = [];
+    const level = [own.blade, own.gun].some((i) => i.curse === 'greed') ? 4 : Math.max(1, Math.min(4, own.streak) - (own.perks?.includes('digger') ? 1 : 0)), goods = none(), items = [], lines = [];
     for (const g of GOODS) { goods[g] = level === 1 ? Math.ceil(own.goods[g] / 2) : own.goods[g]; own.goods[g] -= goods[g]; }
     if (level >= 3) items.push(...own.bag.splice(0));
     if (level >= 4) {
@@ -254,7 +275,7 @@ export class Loot {
       case 'pick': this.pick(p, id); return true;
       case 'open': this.open(p, id); return true;
       case 'dig': this.dig(p, id); return true;
-      case 'died': if (p.s[11] <= 0 && !p.buried) { p.buried = true; this.died(p); } return true;
+      case 'died': if (p.s[11] <= 0 && !p.buried) { p.buried = true; if (!this.waits(p)) this.died(p); } return true;
       case 'equip': if (item && !isRust(item) && p.own.bag.includes(item) && !p.deal) { this.hold(p, item); this.tell(p); } return true;
       case 'throw':
         if (item && p.own.bag.includes(item) && !p.deal) { p.own.bag = p.own.bag.filter((i) => i !== item); this.lay({ item }, this.at(p)); this.tell(p); }

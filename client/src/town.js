@@ -727,3 +727,14 @@ export function buildTown({ planks }) {
   const spot = ({ x, y, z }) => ({ x, y, z });
   return { group, lamps: lamps.map(spot), fires: fires.map(spot), setNight };
 }
+
+/** For the other builders of wooden things: ruins.js. Sends everything built from now on into these two bins. */
+function into(w, p, seed) {
+  wood = w;
+  plain = p;
+  glass = p;
+  lamps = [];
+  random = rng(seed);
+  frame = new THREE.Matrix4();
+}
+export { Bin, V, at, barrel, chance, crate, into, onGround, plain, rand, slope, wall, wood };

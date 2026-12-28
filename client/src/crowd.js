@@ -39,6 +39,7 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
       o.hero.play('Pistol_Shoot', 0.02, 0.4, 0.3, { fade: 0.02, out: 0.1, legs: 0 });
       audio.shot({ type, ...near });
     },
+    reload(o, near, time) { o.hero.play('Pistol_Reload', 0, 1.67, Math.min(4, Math.max(0.3, time || 1)), { fade: 0.12, legs: 0 }); audio.draw(near); },
     roll(o, near) { o.hero.roll(); audio.roll(near); },
     heal(o, near) { o.hero.play('Consume', 0, 1.33, 0.9, { fade: 0.12, legs: 0 }); audio.heal(near); },
     hurt(o, near, dx, dz, thrown) {
@@ -49,6 +50,8 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
       audio.hurt({ heavy: thrown, ...near });
     },
     knell() { knell(); },
+    raise(o, near, time) { o.hero.play('Fixing_Kneeling', 0.4, 0.4 + time, time, { fade: 0.2, out: 0.25 }); },
+    rear(o, near) { o.h.rear = 0.95; audio.neigh(near); },
     whistle(o, near) { audio.whistle(near); },
     mount(o) { o.hero.mount(); },
   };
@@ -93,12 +96,13 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
         const turn = dt > 0 ? wrap(s.hface - h.face) / dt : 0;
         h.lean += (clamp(turn * s.hv * 0.02, -0.3, 0.3) - h.lean) * (1 - Math.exp(-7 * dt));
         Object.assign(h, { x: s.hx, z: s.hz, face: s.hface, v: s.hv, jump: Math.min(HORSE.jump, Math.max(0, s.jump)) });
+        h.rear = Math.max(0, (h.rear ?? 0) - dt);
         o.horse.update(dt, h, height);
         if (s.riding && o.sat === 0) o.from.copy(hero.group.position);
         o.sat = s.riding ? Math.min(1, o.sat + dt / 0.42) : 0;
         hero.saddled += ((s.riding ? 1 : 0) - hero.saddled) * (1 - Math.exp(-14 * dt));
         if (s.stance === 1 && !hero.fallen) hero.fall();
-        else if (s.stance !== 1 && hero.fallen) hero.stand();
+        else if (s.stance !== 1 && hero.fallen) hero.rise(0.7);
         o.gear.hold(s.hand);
         const aim = s.hand === 'gun' && s.stance === 3 ? 1 : 0;
         if (s.riding) {

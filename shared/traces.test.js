@@ -1,3 +1,5 @@
+import * as out from './outskirts.js';
+import * as way from './wayside.js';
 import * as cursed from './cursed.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +32,7 @@ const road = p => roadDistance(p.x, p.z);
 const posts = WIRES.flatMap(w => w.posts);
 const standing = posts.filter(p => p.state !== 'fallen');
 const iron = FENCES.find(f => f.kind === 'iron');
-const county = key => traces[key].filter(p => !cursed["CURSED_" + key].includes(p));
+const county = key => traces[key].filter(p => !cursed["CURSED_" + key].includes(p) && !out["OUT_" + key]?.includes(p) && !way["WAY_" + key]?.includes(p));
 const rounded = (x, scale) => assert.equal(x, Math.round(x * scale) / scale);
 
 test('literal trace groups, identifiers, precision and county limits', () => {
@@ -237,13 +239,14 @@ test('roadside crosses, small burial groups, coyote kills and skulls', () => {
 test('exact collision inventory including thirds of intact panels only', () => {
   const expected = new Set();
   const key = ({ x, z, r }) => JSON.stringify([x, z, r]);
-  for (const [items, r] of [[standing, .22], [SIGNS, .2], [GIBBETS, .35]]) {
+  for (const [items, r] of [[standing, .22], [SIGNS.filter((p) => !way.WAY_SIGNS.includes(p)), .2], [GIBBETS, .35]]) {
     for (const p of items) expected.add(key({ ...p, r }));
   }
   for (const f of FENCES) {
+    if (way.WAY_FENCES.includes(f)) continue; // wayside.js lists its own posts
     const pts = f.points.map(point);
     for (let i = 0; i < pts.length - 1; i++) {
-      if (cursed.CURSED_FENCES.includes(f)) {
+      if (cursed.CURSED_FENCES.includes(f) || out.OUT_FENCES.includes(f)) {
         const a = pts[i], b = pts[i+1], n = Math.ceil(distance(a,b)/.8);
         for (let j=0;j<n;j++) expected.add(key({x:a.x+(b.x-a.x)*j/n,z:a.z+(b.z-a.z)*j/n,r:.3}));
         expected.add(key({...b,r:.3}));
@@ -261,8 +264,9 @@ test('exact collision inventory including thirds of intact panels only', () => {
       }
     }
   }
-  assert.equal(SOLID.length, expected.size);
-  assert.deepEqual(new Set(SOLID.map(key)), expected);
+  const own = SOLID.filter((p) => !way.WAY_SOLID.includes(p));
+  assert.equal(own.length, expected.size);
+  assert.deepEqual(new Set(own.map(key)), expected);
 });
 
 test('road, arena, town, scenery and encounter clearances', () => {

@@ -573,7 +573,7 @@ export class Hangman extends Person {
     this.want = 0;
     this.kneeling = false;
     this.stuck = false;
-    this.broken = { leg: false, arm: false, gallows: false, head: false };
+    this.broken = { leg: false, legR: false, arm: false, gallows: false, head: false };
     this.hasBeam = true;
     this.wield = 0;
     this.wielding = false;
@@ -712,8 +712,13 @@ export class Hangman extends Person {
       s.beam(rel(knee.x - 0.2, knee.y - 0.2, knee.z + 0.55), rel(knee.x - 0.24, knee.y - 0.75, knee.z + 0.45), 0.12, 0.06, GORE);
     });
     const el = this.rest.lowerarm_r.p;
-    on('arm', 'lowerarm_r', (s, rel) => bind(s, rel(el.x - 0.1, el.y, el.z), v(1, 0, 0), 0.4, 5));
-    on('arm', 'upperarm_r', (s, rel) => bind(s, rel(el.x + 0.45, el.y, el.z), v(1, 0, 0), 0.45, 3));
+    on('worn arm', 'lowerarm_r', (s, rel) => bind(s, rel(el.x - 0.1, el.y, el.z), v(1, 0, 0), 0.4, 5));
+    // What is left of the arm: raw meat with a splinter of bone, tied off above.
+    on('arm', 'upperarm_r', (s, rel) => {
+      bind(s, rel(el.x + 0.45, el.y, el.z), v(1, 0, 0), 0.45, 3);
+      s.beam(rel(el.x + 0.4, el.y, el.z), rel(el.x - 0.06, el.y - 0.02, el.z), 0.58, 0.56, GORE, { rough: 0.12 });
+      s.beam(rel(el.x + 0.1, el.y + 0.04, el.z), rel(el.x - 0.34, el.y + 0.1, el.z + 0.03), 0.15, 0.13, WRAP, { rough: 0.05 });
+    });
     const h = this.rest.Head.p;
     on('head', 'Head', (s, rel) => {
       // A long flap of sacking hanging off, and the gash under it.
@@ -730,12 +735,65 @@ export class Hangman extends Person {
     const h = this.rest.Head.p, s = this.scale;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i) * s - h.x, y = pos.getY(i) * s - h.y, z = pos.getZ(i) * s - h.z;
-      if (y < 0.0 || y > 1.4 || x > 0.12 + Math.sin(i * 7.3) * 0.12 || x < -0.95 || z < -0.45) continue;
-      const eye = Math.hypot(x + 0.22, y - 0.45) < 0.14, raw = y > 1.0 && x > -0.22;
+      if (y < 0.0 || y > 1.4 || Math.abs(x) > 0.95) continue;
+      const eye = z > 0 && Math.hypot(Math.abs(x) - 0.22, y - 0.45) < 0.13, raw = y > 1.0 || Math.sin(i * 7.3) > 0.8;
       const c = eye ? [0.9, 0.72, 0.4] : raw ? [0.09, 0.008, 0.006] : [0.21, 0.26, 0.15];
       color.setXYZ(i, c[0], c[1], c[2]);
     }
     color.needsUpdate = true;
+  }
+
+  /**
+   * Takes a part of his skin off the body and throws it on the ground: triangles that belong mostly to `bones`.
+   * keep: the flesh under it stays (a sack, a boot), painted by `flesh(i)`; otherwise the limb is gone.
+   */
+  shed(bones, from, to, { keep = null, power = 1 } = {}) {
+    const { skin } = this, g = skin.geometry, { position: pos, color, skinIndex, skinWeight } = g.attributes, ours = new Set();
+    skin.skeleton.bones.forEach((b, i) => { if (bones.test(b.name)) ours.add(i); });
+    const share = (i) => { let k = 0; for (let j = 0; j < 4; j++) if (ours.has(skinIndex.getComponent(i, j))) k += skinWeight.getComponent(i, j); return k; };
+    const shares = Array.from({ length: pos.count }, (_, i) => share(i)), stay = [], gone = [];
+    const index = g.index ? g.index.array : Array.from({ length: pos.count }, (_, i) => i);
+    for (let i = 0; i < index.length; i += 3) {
+      const a = index[i], b = index[i + 1], c = index[i + 2];
+      (shares[a] + shares[b] + shares[c] > 1.5 ? gone : stay).push(a, b, c);
+    }
+    if (!gone.length) return;
+    this.group.updateMatrixWorld(true);
+    const start = this.boneAt(from, new V3()), end = this.boneAt(to, new V3()), dir = end.clone().sub(start).normalize(), turn = new Qt().setFromUnitVectors(UP, dir), back = turn.clone().invert();
+    const seen = new Map(), points = [], colors = [], faces = [], middle = new V3(), P = new V3();
+    for (const i of gone) {
+      if (!seen.has(i)) {
+        seen.set(i, points.length);
+        points.push(skin.getVertexPosition(i, P).clone().applyMatrix4(skin.matrixWorld));
+        middle.add(points.at(-1));
+        colors.push(color.getX(i), color.getY(i), color.getZ(i));
+      }
+      faces.push(seen.get(i));
+    }
+    middle.divideScalar(points.length);
+    const flat = [];
+    let half = 0, thick = 0;
+    for (const p of points) {
+      p.sub(middle).applyQuaternion(back);
+      half = Math.max(half, Math.abs(p.y));
+      thick = Math.max(thick, Math.hypot(p.x, p.z));
+      flat.push(p.x, p.y, p.z);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(faces);
+    geometry.computeVertexNormals();
+    this.hide ??= Object.assign(this.material.clone(), { side: THREE.DoubleSide, onBeforeCompile: this.material.onBeforeCompile, customProgramCacheKey: this.material.customProgramCacheKey });
+    const mesh = new THREE.Mesh(geometry, this.hide), yaw = this.group.rotation.y, out = new V3(middle.x - this.group.position.x, 0, middle.z - this.group.position.z).normalize();
+    mesh.castShadow = true;
+    mesh.matrixAutoUpdate = false;
+    this.loose.add(mesh);
+    (this.shreds ??= []).push({ mesh, m: mesh.matrix, pos: middle, q: turn, half, thick, flat, still: false, vel: new V3(out.x * 3.4 * power + Math.sin(yaw) * 1.2, 4.2 * power, out.z * 3.4 * power + Math.cos(yaw) * 1.2), spin: new V3(out.z * 5, 1.5, -out.x * 5).multiplyScalar(power) });
+    if (keep) {
+      for (const i of seen.keys()) { const c = keep(i); if (c) color.setXYZ(i, c[0], c[1], c[2]); }
+      color.needsUpdate = true;
+    } else g.setIndex(stay);
   }
 
   // ---------- orders ----------
@@ -936,10 +994,16 @@ export class Hangman extends Person {
     this.flash = 1;
     for (const w of this.wounds) if (w.what === name) w.piece.on = true;
     if (name === 'gallows') return this.breakGallows();
-    if (name === 'head') this.tearHood();
-    if (name === 'arm') { this.dropAxe(); this.stuck = false; }
-    if (name !== 'leg') this.stagger(1.4);
+    for (const w of this.wounds) if (w.what === `worn ${name}`) w.piece.on = false;
+    const raw = (i) => (Math.sin(i * 12.9) > 0.35 ? [0.07, 0.01, 0.008] : [0.045, 0.018, 0.012]);
+    if (name === 'head') { this.shed(/^Head$/, 'Head', 'spine_03', { keep: () => null, power: 0.9 }); this.tearHood(); }
+    if (name === 'arm') { this.dropAxe(); this.stuck = false; this.shed(/^(lowerarm|hand|thumb|index|middle|ring|pinky).*_r$/, 'lowerarm_r', 'hand_r', { power: 1.15 }); }
+    if (name === 'leg') this.shed(/^(foot|ball)_l$/, 'calf_l', 'foot_l', { keep: raw, power: 0.7 });
+    if (name === 'legR') this.shed(/^(foot|ball)_r$/, 'calf_r', 'foot_r', { keep: raw, power: 0.7 });
+    if (name === 'arm' || name === 'head') this.stagger(1.4);
   }
+  /** Nearly there: the part is bound up and bleeds before it comes off. */
+  wear(name) { for (const w of this.wounds) if (w.what === `worn ${name}` && !this.broken[name]) w.piece.on = true; }
   breakGallows() {
     if (!this.hasBeam) return;
     this.broken.gallows = true;
@@ -1304,6 +1368,7 @@ export class Hangman extends Person {
     this.events();
     this.hang(dt);
     this.fallingAxe(dt);
+    if (this.shreds) for (const w of this.shreds) if (!w.still) this.tumble(w, dt);
     this.points();
     this.rope.update(dt);
     this.props.write();
@@ -1392,7 +1457,9 @@ export class Hangman extends Person {
       if (turn > 1e-3) w.q.premultiply(Q.setFromAxisAngle(A.copy(w.spin).divideScalar(turn), turn * dt));
       // How high its middle must be for neither end to be underground.
       const axis = B.set(0, 1, 0).applyQuaternion(w.q);
-      const floor = this.ground(w.pos.x, w.pos.z) + Math.abs(axis.y) * w.half + w.thick / 2;
+      let low = Math.abs(axis.y) * w.half + w.thick / 2;
+      if (w.flat) { low = 0; for (let i = 0; i < w.flat.length; i += 3) low = Math.max(low, -D.fromArray(w.flat, i).applyQuaternion(w.q).y); low -= 0.05; }
+      const floor = this.ground(w.pos.x, w.pos.z) + low;
       if (w.pos.y < floor) {
         w.pos.y = floor;
         w.vel.multiplyScalar(0.55);

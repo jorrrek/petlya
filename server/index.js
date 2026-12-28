@@ -7,17 +7,21 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { CHAT_LIMIT, CHAT_RADIUS } from '../shared/chat.js';
-import { DRUM, ELEMENTS } from '../shared/arsenal.js';
+import { ELEMENTS } from '../shared/arsenal.js';
 import { RULES, mostOf } from '../shared/charms.js';
 import { makeItem } from '../shared/forge.js';
 import { ACT, KINDS } from '../shared/foes.js';
 import { BELL, PARTS } from '../shared/hangman.js';
 import { Realm } from '../shared/realm.js';
-import { DAY_LENGTH, EDGE, PLACES, clamp } from '../shared/world.js';
+import { DAY_LENGTH, EDGE, PLACES, clamp, nightness } from '../shared/world.js';
 import { fileServer } from './files.js';
+import { strike } from './duel.js';
+import { Growth } from './growth.js';
 import { Loot } from './loot.js';
 import { Market, scatter } from './market.js';
+import { Mercy } from './mercy.js';
 import { createTeams } from './teams.js';
+import { Traders } from './traders.js';
 import { Wild } from './wild.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -114,31 +118,42 @@ const realm = new Realm({
   },
 });
 const wild = new Wild(realm);
-const loot = new Loot({ players, realm, send: sendLoot, all: broadcast, clock: () => clock, file: path.join(SAVES, 'graves.json') });
+const tell = (p, m) => send(p.ws, m);
+const mercy = new Mercy({ players, send: tell, bury: (p) => loot.died(p) });
+const loot = new Loot({
+  players, realm, send: sendLoot, all: broadcast, clock: () => clock, file: path.join(SAVES, 'graves.json'),
+  waits: (p) => mercy.fell(p, Date.now()),
+  friends: (p, key) => [...(p.team ?? [])].some((q) => q.key === key),
+});
+const growth = new Growth({ players, send: tell, changed(p) { place(p); save(p); } }), traders = new Traders(loot);
+teams.bound = (p) => mercy.bound(p);
 const market = new Market(loot);
 await loot.restore();
-realm.fallen = (f, by) => loot.fallen(f, by);
+realm.fallen = (f, by) => { growth.fallen(f, by); loot.fallen(f, by); };
 
 /** Keeps the realm's idea of a player next to what he reports. */
 function place(p) {
   const s = p.s, riding = s[8] > 0;
   const q = realm.players.get(p.id) ?? { id: p.id };
-  Object.assign(q, { x: s[0], z: s[1], vx: riding ? Math.sin(s[6]) * s[7] : s[9], vz: riding ? Math.cos(s[6]) * s[7] : s[10], face: s[2], build: p.build, down: s[3] === 1 || s[11] <= 0 });
+  Object.assign(q, { x: s[0], z: s[1], vx: riding ? Math.sin(s[6]) * s[7] : s[9], vz: riding ? Math.cos(s[6]) * s[7] : s[10], face: s[2], build: p.build, perks: p.own.perks, down: s[3] === 1 || s[11] <= 0 });
   q.sheltered = Math.hypot(q.x - PLACES.town.x, q.z - PLACES.town.z) < SHELTER;
+  const wears = (curse) => p.build.blade.curse === curse || p.build.gun.curse === curse;
+  q.beacon = wears('beacon') && nightness((clock / DAY_LENGTH) % 1) > 0.5;
+  q.hunted = wears('hunted');
   realm.players.set(p.id, q);
 }
 
 const unit = (v) => clamp(Number(v) || 0, 0, 1);
 /** Only what a hit may honestly contain, whatever arrived over the wire. */
-function cleanHit(h, build) {
+function cleanHit(h, build, perks) {
   if (h?.by === 'charm') return Object.hasOwn(RULES, h.id) ? { by: 'charm', id: h.id, el: ELEMENTS.includes(h.el) ? h.el : null } : null;
   const hit = plainHit(h);
-  if (hit) hit.k = clamp(Number(h.k) || 1, 0.3, mostOf(build, hit.by));
+  if (hit) hit.k = clamp(Number(h.k) || 1, 0.3, mostOf(build, hit.by, perks));
   return hit;
 }
 function plainHit(h) {
   if (h?.by === 'blade') return { by: 'blade', step: clamp(h.step | 0, 0, 3), charge: h.charge == null ? null : unit(h.charge), back: !!h.back, ride: unit(h.ride), skill: !!h.skill };
-  if (h?.by === 'gun') return { by: 'gun', rounds: clamp(h.rounds | 0, 1, DRUM * 2), el: ELEMENTS.includes(h.el) ? h.el : null, aimed: !!h.aimed, drawn: !!h.drawn, far: unit(h.far), pierced: !!h.pierced, skill: !!h.skill };
+  if (h?.by === 'gun') return { by: 'gun', hot: h.hot ? 1 : 0, aimed: !!h.aimed, drawn: !!h.drawn, far: unit(h.far), pierced: !!h.pierced, skill: !!h.skill };
   return null;
 }
 
@@ -149,6 +164,7 @@ const STATE = 14;
 
 function leave(p) {
   if (!players.has(p.id)) return;
+  if (p.fallen) mercy.end(p); // walking out does not save anybody
   loot.leave(p);
   teams.leave(p);
   players.delete(p.id);
@@ -205,6 +221,7 @@ wss.on('connection', (ws, req) => {
         s: [spot.x, spot.z, 0, 0, spot.x + 3, spot.z, 0, 0, 0, 0, 0, 100 - scar, scar, 0],
       };
       loot.arrive(p, old);
+      growth.arrive(p);
       p.lastOwn = JSON.stringify(p.own);
       p.waking = true; // the first word about where he stands is believed: he may be back after a lost connection
       players.set(p.id, p);
@@ -212,6 +229,8 @@ wss.on('connection', (ws, req) => {
       send(ws, { t: 'hello', id: p.id, debug, sandbox, clock, s: p.s, name: p.name, body: p.body, build: p.build, players: [...players.values()].map(card) });
       broadcast({ t: 'enter', ...card(p) }, p);
       loot.greet(p);
+      growth.tell(p);
+      send(ws, traders.where());
       teams.sync();
       return;
     }
@@ -247,9 +266,13 @@ wss.on('connection', (ws, req) => {
         if (Math.hypot(q.s[0] - p.s[0], q.s[1] - p.s[1]) <= CHAT_RADIUS) send(q.ws, msg);
       }
     } else if (m.t === 'hit') {
-      const hit = cleanHit(m.h, p.build), f = realm.foes.get(m.f), d = Math.hypot(m.dx, m.dz);
+      const hit = cleanHit(m.h, p.build, p.own.perks), f = realm.foes.get(m.f), d = Math.hypot(m.dx, m.dz);
       if (!hit || !f || !(d > 0.5 && d < 1.5) || Math.hypot(f.x - p.s[0], f.z - p.s[1]) > 32) return;
       realm.hit(realm.players.get(p.id), f.id, hit, m.dx / d, m.dz / d, Object.hasOwn(PARTS, m.p) ? m.p : null);
+    } else if (m.t === 'strike') {
+      const hit = cleanHit(m.h, p.build, p.own.perks), d = Math.hypot(m.dx, m.dz), q = players.get(m.id);
+      const blow = hit && d > 0.5 && d < 1.5 && strike(p, q, hit, m.dx / d, m.dz / d);
+      if (blow) send(q.ws, blow);
     } else if (m.t === 'do' && Array.isArray(m.d) && m.d.length < 12 && typeof m.d[0] === 'string') {
       // What others should see and hear: swings, shots, rolls, whistles.
       if (m.d.some((v) => typeof v === 'string' ? v.length > 24 : typeof v === 'object' && v !== null)) return;
@@ -279,8 +302,8 @@ wss.on('connection', (ws, req) => {
         broadcast({ t: 'mountKind', id: p.id, kind: 'horse' });
         loot.tell(p, 'Тест покупки сброшен.');
       }
-    } else if (market.hear(p, m) || loot.hear(p, m)) {
-      // finds, graves, the smith, trades
+    } else if (mercy.hear(p, m, Date.now()) || growth.hear(p, m) || traders.hear(p, m) || market.hear(p, m) || loot.hear(p, m)) {
+      // friends on the ground, knots, merchants, finds, graves, the smith, trades
     } else if (m.t === 'ping') send(ws, { t: 'pong', n: Number(m.n) || 0 });
   });
 
@@ -294,7 +317,7 @@ wss.on('connection', (ws, req) => {
 
 // ---------- world tick ----------
 
-const foeRow = (f) => [f.id, KINDS.indexOf(f.kind), round(f.x), round(f.z), round(f.face), f.hidden ? -1 : f.act, round(f.t), round(f.wind), round(f.hp / f.max), f.mark ? ELEMENTS.indexOf(f.mark.el) : -1, f.mark?.n ?? 0, f.target === null ? 0 : 1];
+const foeRow = (f) => [f.id, KINDS.indexOf(f.kind), round(f.x), round(f.z), round(f.face), f.hidden ? -1 : f.act, round(f.t), round(f.wind), round(f.hp / f.max), f.mark ? ELEMENTS.indexOf(f.mark.el) : -1, f.mark?.n ?? 0, f.target === null ? 0 : 1, f.elite ? 1 : 0];
 let last = performance.now();
 setInterval(() => {
   const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000);
@@ -302,6 +325,7 @@ setInterval(() => {
   last = now;
   if (!players.size) return;
   teams.tick(Date.now());
+  mercy.tick(Date.now());
   realm.step(dt);
   wild.step(dt, clock);
   const base = { t: 'w', n: Date.now(), c: round(clock), p: [...players.values()].map((p) => [p.id, ...p.s.map(round)]) };
@@ -315,7 +339,7 @@ setInterval(() => {
   }
 }, TICK);
 
-setInterval(() => loot.tick(), 1000);
+setInterval(() => { loot.tick(); if (traders.dawn()) broadcast(traders.where()); }, 1000);
 setInterval(() => players.forEach(save), 30_000);
 
 let closing = false;
@@ -336,6 +360,7 @@ if (process.env.PLAYGROUND) wss.on('connection', (ws) => ws.on('message', (raw) 
   const m = JSON.parse(raw);
   if (m.t === 'gift') return loot.lay({ item: { ...makeItem(Math.random, { id: loot.id(), rank: 3, from: 'chest', place: 'Полигон', day: 1, type: m.type }), ...m.with } }, m);
   if (m.t === 'boss') return void (wild.call(), wild.boss && Object.assign(wild.boss, m.with));
+  if (m.t === 'learn') { const p = [...players.values()].find((q) => q.ws === ws); if (p) growth.earn(p, m.xp | 0); return; }
   if (m.t !== 'summon' || !KINDS.includes(m.kind)) return;
   const pack = { members: [] };
   for (let i = 0; i < clamp(m.n | 0, 1, 12); i++) { const f = realm.spawn(m.kind, m.x + Math.sin(i * 2.4) * 2, m.z + Math.cos(i * 2.4) * 2, pack); if (m.awake) { f.hidden = false; f.act = ACT.none; } }

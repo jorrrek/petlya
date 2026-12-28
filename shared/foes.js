@@ -62,6 +62,9 @@ export const FOES = {
 
 FOES.hangman = HANGMAN;
 
+/** One that has outlived its pack: bigger, harder to stop, with something worth taking. No other enemy is ever stronger than its kind. */
+export const ELITE = { hp: 2.2, poise: 1.7, bite: 1.2, scale: 1.14, luck: 1.5, chance: 0.08 };
+
 export const KINDS = Object.keys(FOES);
 
 /** How far ahead a strike really reaches a person: what an enemy aims for when it steps in. */

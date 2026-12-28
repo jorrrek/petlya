@@ -1,7 +1,7 @@
 // Everybody who wants you dead, drawn from what the server tells, a tenth of a second in the past.
 import * as THREE from 'three';
 import { ELEMENTS } from '../../shared/arsenal.js';
-import { ACT, FOES, KINDS } from '../../shared/foes.js';
+import { ACT, ELITE, FOES, KINDS } from '../../shared/foes.js';
 import { wrap } from '../../shared/move.js';
 import { clamp, rng } from '../../shared/world.js';
 import { Coyote, Person, weaponMesh } from './actors.js';
@@ -31,14 +31,14 @@ export class Foes {
     return (this.arms[key] ??= buildWeapon({ type, parts: { blade: seed, barrel: seed, guard: seed >> 1, grip: seed, extra: 0 }, wear: 0.75, metal: 'iron' }));
   }
 
-  meet(id, kind) {
+  meet(id, kind, elite) {
     const look = LOOKS[kind], r = rng(id * 7919), { kit, scene } = this.world, k = FOES[kind];
     const seed = Math.floor(r() * 97);
     if (k.boss) return this.meetBoss(id, kind, seed);
     let body;
     if (kind === 'coyote') body = new Coyote(kit);
     else {
-      body = new Person(kit.foes[look.models[Math.floor(r() * look.models.length)]].scene, kit.human, { ...look.gaits, bright: look.bright, rim: 2.2, scale: (k.scale ?? 1) * (0.97 + r() * 0.07) });
+      body = new Person(kit.foes[look.models[Math.floor(r() * look.models.length)]].scene, kit.human, { ...look.gaits, bright: look.bright, rim: elite ? 6 : 2.2, scale: (elite ? ELITE.scale : 1) * (k.scale ?? 1) * (0.97 + r() * 0.07) });
       if (look.blade) {
         const arm = this.weapon(look.blade, seed), mesh = weaponMesh(arm);
         mesh.scale.setScalar(look.big ?? 1);
@@ -47,9 +47,10 @@ export class Foes {
       }
       if (look.gun) { const arm = this.weapon(look.gun, seed); body.carry('gun', weaponMesh(arm), 'gun r'); body.tipAt = new THREE.Vector3(...arm.tip); }
     }
+    if (elite && kind === 'coyote') body.group.scale.multiplyScalar(ELITE.scale * 1.08);
     body.group.visible = false;
     scene.add(body.group);
-    const f = { id, kind, k, body, track: [], act: -9, t: 0, hp: 1, x: 0, z: 0, face: 0, seed, sunk: 0, speed: 0, stepped: 0, view: null };
+    const f = { id, kind, k, body, elite, track: [], act: -9, t: 0, hp: 1, x: 0, z: 0, face: 0, seed, sunk: 0, speed: 0, stepped: 0, view: null };
     this.all.set(id, f);
     return f;
   }
@@ -76,7 +77,7 @@ export class Foes {
     const seen = new Set();
     for (const [id, kind, ...s] of rows) {
       seen.add(id);
-      const f = this.all.get(id) ?? this.meet(id, KINDS[kind]);
+      const f = this.all.get(id) ?? this.meet(id, KINDS[kind], s[10] > 0);
       f.track.push({ at, s });
       if (f.track.length > 12) f.track.shift();
       f.gone = 0;

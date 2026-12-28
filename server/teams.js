@@ -36,6 +36,7 @@ export function createTeams(players, send) {
   function act(p, { action, id }) {
     const q = players.get(id), invite = p.invite;
     if (action === 'leave' && p.team) {
+      if (api.bound(p)) return send(p.ws, { t: 'note', text: 'Проклятые земли держат отряд. Сначала выйдите все.' });
       leave(p);
     } else if (action === 'cancel' && invite && (invite.from === q || invite.to === q) && q !== p) {
       cancel(invite);
@@ -65,5 +66,6 @@ export function createTeams(players, send) {
     }
     if (changed) sync();
   }
-  return { sync, act, leave, tick };
+  const api = { sync, act, leave, tick, bound: () => false };
+  return api;
 }

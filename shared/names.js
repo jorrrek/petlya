@@ -365,7 +365,7 @@ export function DEEDS(n) {
 }
 
 export function OWNERS(names) {
-  if (!names.length) return 'Прежние владельцы неизвестны.';
-  const label = names.length === 1 ? 'Прежний владелец' : 'Прежние владельцы';
+  if (!names.length) return 'Хозяева неизвестны.';
+  const label = names.length === 1 ? 'Хозяин' : 'Хозяева';
   return `${label} — ${names.join(', ')}.`;
 }

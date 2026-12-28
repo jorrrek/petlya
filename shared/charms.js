@@ -1,7 +1,7 @@
 // What makes a weapon worth a name: rules that bend the fight, and curses that charge for power.
 // A rule belongs to its own weapon; the price of a curse is paid whichever weapon is in the hand.
 import { ACT } from './act.js';
-import { BLADES, DRUM, GUNS, HEAL, SWAP } from './arsenal.js';
+import { BLADES, GUNS, HEAL, SWAP, worth } from './arsenal.js';
 import { bodyOf, loadRounds } from './hands.js';
 import { clamp } from './world.js';
 
@@ -24,36 +24,36 @@ export const RULES = {
   iron: { hand: 'blade', text: (k) => `Пока бьёшь, тебя не сбить, и раны на ${pct(0.45 * k)} мельче.` },
   reap: { hand: 'blade', most: 3.4, text: (k) => `Кто при смерти, получает в ${n1(1 + 2 * k)} раза больше.` },
   crowd: { hand: 'blade', most: 1.85, text: (k) => `Каждый враг рядом после первого: +${pct(0.16 * k)} к урону, до пяти.` },
-  powder: { hand: 'blade', text: () => 'Последний удар цепи взрывает в теле патрон из твоего барабана.', blast: { dmg: 24, poise: 16, marks: 1 } },
+  powder: { hand: 'blade', text: () => 'Последний удар цепи взрывает в теле патрон из твоего ствола.', blast: { dmg: 24, poise: 16, marks: 1 } },
   hook: { hand: 'blade', text: () => 'Сильный удар подтаскивает к тебе всех, кто рядом.', blast: { dmg: 5, poise: 10, fling: 11 }, reach: 6 },
 
-  back: { hand: 'gun', text: () => 'Пули бьют насквозь. Прошла через двоих: вернулась в барабан.', not: ['sawnoff'] },
-  raven: { hand: 'gun', text: () => 'Шестой выстрел зовёт ворона. Он клюёт того, в кого ты стрелял.', blast: { dmg: 9, poise: 5 } },
-  debt: { hand: 'gun', text: () => 'Убил клинком: три следующих выстрела бесплатные.' },
+  back: { hand: 'gun', text: () => 'Пули бьют насквозь. Прошла через двоих: вернулась раскалённой.', not: ['sawnoff'] },
+  raven: { hand: 'gun', text: () => 'Расстрелял полный запас: прилетает ворон и клюёт того, в кого ты стрелял.', blast: { dmg: 9, poise: 5 } },
+  debt: { hand: 'gun', text: () => 'Убил клинком: следующие выстрелы не тратят патронов. Половина обоймы.' },
   blast: { hand: 'gun', text: (k) => `Промах взрывается там, куда попал: ${n1(17 * k)} урона.`, blast: { dmg: 17, poise: 14, radius: 2.6 } },
   last: { hand: 'gun', most: 3, text: (k) => `Последний патрон бьёт в ${n1(1 + 1.7 * k)} раза сильнее.`, not: ['musket'] },
   noose: { hand: 'gun', text: () => 'Быстрый выхват затягивает петлю: всех вокруг цели стаскивает к ней.', blast: { dmg: 6, poise: 16, fling: 11 }, reach: 6.5 },
   bounce: { hand: 'gun', text: (k) => `Пуля отскакивает в соседа, ${pct(0.65 * k)} силы.`, blast: { gun: 0.65, poise: 6, marks: 1 }, reach: 8 },
-  breath: { hand: 'gun', text: () => 'Уклон кладёт патрон в барабан. В последний миг кладёт три.' },
-  veins: { hand: 'gun', text: (k) => `Пустой барабан стреляет твоей кровью: ${n1(5 / k)} здоровья за выстрел.` },
+  breath: { hand: 'gun', text: () => 'Уклон раскаляет патрон. В последний миг раскаляет три.' },
+  veins: { hand: 'gun', text: () => 'Пустой ствол стреляет твоей кровью. Чем он тяжелее, тем дороже.' },
   twice: { hand: 'gun', most: 2.6, text: (k) => `Тратит вдвое больше патронов и бьёт в ${n1(1 + 1.4 * k)} раза сильнее.`, not: ['musket'] },
   marks: { hand: 'gun', most: 1.85, text: (k) => `Каждая метка на враге: +${pct(0.25 * k)} к урону.` },
-  saddle: { hand: 'gun', most: 1.95, text: (k) => `Из седла бьёт на ${pct(0.8 * k)} сильнее, а галоп сам заряжает барабан.` },
+  saddle: { hand: 'gun', most: 1.95, text: (k) => `Из седла бьёт на ${pct(0.8 * k)} сильнее, а галоп сам заряжает ствол.` },
 };
 
 /** most: the largest multiplier it gives to its own weapon; the rest is read by the helpers below. */
 export const CURSES = {
-  glass: { most: 1.8, text: 'Урон +80%. Шрамы вдвое глубже.' },
-  nine: { most: 1, hand: 'gun', text: 'В барабане девять патронов. Уклон на четверть короче.' },
-  beacon: { most: 1.5, text: 'Ночью бьёт в полтора раза сильнее и светится. Твари видят тебя издалека.' },
-  slow: { most: 1.5, text: 'Урон +50%. Всё делает на пятую часть медленнее.' },
+  glass: { most: 1.5, text: 'Урон +50%. Шрамы вдвое глубже.' },
+  nine: { most: 1, hand: 'gun', text: 'Зарядов в полтора раза больше. Уклон на четверть короче.' },
+  beacon: { most: 1.35, text: 'Ночью бьёт на треть сильнее и светится. Твари видят тебя издалека.' },
+  slow: { most: 1.4, text: 'Урон +40%. Всё делает на пятую часть медленнее.' },
   dry: { most: 1, text: 'Бинты не держатся. Каждое убийство возвращает 14 здоровья.' },
-  pride: { most: 1.6, text: 'Пока ты цел, урон +60%. Раненый бьёшь слабее на 15%.' },
-  open: { most: 1.4, text: 'Урон +40%. Раны сами не затягиваются.' },
+  pride: { most: 1.4, text: 'Пока ты цел, урон +40%. Раненый бьёшь слабее на 15%.' },
+  open: { most: 1.3, text: 'Урон +30%. Раны сами не затягиваются.' },
   greed: { most: 1, text: 'Добычи вдвое больше. Умрёшь: в могиле останется всё сразу.' },
   hunted: { most: 1, text: 'За тобой приходят. С тех, кто пришёл, добыча лучше.' },
   pact: { most: 3, text: 'Каждый пятый удар втрое сильнее и забирает 6 твоего здоровья.' },
-  shy: { most: 1.35, text: 'На ногах урон +35%. Конь тебя боится и бежит медленнее.' },
+  shy: { most: 1.25, text: 'На ногах урон +25%. Конь тебя боится и бежит медленнее.' },
   gasp: { most: 1, text: 'Дыхания хватает на один уклон. Зато он прячет почти вдвое дольше.' },
 };
 
@@ -69,7 +69,7 @@ export function traitsOf(build, perks = []) {
   }
   return {
     rules, curses, perks: knots,
-    drum: DRUM + (curses.has('nine') ? 3 : 0) + (knots.has('seventh') ? 1 : 0),
+    drum: Math.ceil(GUNS[build.gun.type].room * (curses.has('nine') ? 1.5 : 1)) + (knots.has('seventh') ? 1 : 0),
     heals: curses.has('dry') ? 0 : HEAL.count,
     breath: (curses.has('gasp') ? 1 : 2) + (knots.has('lungs') ? 1 : 0),
     safe: curses.has('gasp') ? 1.8 : 1,
@@ -80,8 +80,17 @@ export function traitsOf(build, perks = []) {
   };
 }
 
+const SOFT = 1.5; // above this rules and curses add less than they say to each other
 const AXE = 12; // how many times harder an execution strikes
 const slack = (f, hand) => (f.build[hand].curse === 'slow' ? 0.82 : 1);
+const DOOM = { time: 5, rest: 120 };
+/** A death put off: true when the knot takes it upon itself. */
+export function putOff(f, emit) {
+  if (!f.traits.perks.has('doom') || f.doomed > 0) return false;
+  Object.assign(f, { doom: DOOM.time, doomed: DOOM.rest, hp: 1 });
+  emit('doom', { time: DOOM.time });
+  return true;
+}
 /** How much faster than usual the hand works. */
 export const pace = (f, hand) => slack(f, hand) * (hand === 'blade' ? 1 + (0.55 * (f.traits.rules.scars ?? 0) * f.scar) / 75 : 1);
 
@@ -99,12 +108,12 @@ function boost(f, me, o, hit, targets, ride) {
   const { rules, perks } = f.traits, hand = hit.by, whole = f.hp >= (100 - f.scar) * 0.95;
   let k = 1;
   switch (f.build[hand].curse) {
-    case 'glass': k *= 1.8; break;
-    case 'slow': k *= 1.5; break;
-    case 'open': k *= 1.4; break;
-    case 'beacon': k *= 1 + 0.5 * (f.night ?? 0); break;
-    case 'pride': k *= whole ? 1.6 : 0.85; break;
-    case 'shy': k *= ride ? 1 : 1.35; break;
+    case 'glass': k *= 1.5; break;
+    case 'slow': k *= 1.4; break;
+    case 'open': k *= 1.3; break;
+    case 'beacon': k *= 1 + 0.35 * (f.night ?? 0); break;
+    case 'pride': k *= whole ? 1.4 : 0.85; break;
+    case 'shy': k *= ride ? 1 : 1.25; break;
     case 'pact': k *= f.toll ? 3 : 1; break;
   }
   if (hand === 'blade') {
@@ -119,6 +128,8 @@ function boost(f, me, o, hit, targets, ride) {
     if (rules.saddle && ride) k *= 1 + 0.8 * rules.saddle;
     if (perks.has('brow') && hit.aimed && health(o) < 0.5) k *= 1.45;
   }
+  // Everything together may help, but not turn a fight into one blow.
+  if (k > SOFT && !f.toll) k = SOFT + (k - SOFT) * 0.45;
   if (perks.has('heat')) k *= 1 + (0.35 * f.scar) / 75;
   if (perks.has('prone') && o.act === ACT.stagger) k *= 1.4;
   if (perks.has('axe') && hand === 'blade' && hit.charge >= 0.95 && health(o) <= 0.2 && !o.boss) k *= AXE;
@@ -148,13 +159,15 @@ function burst(f, targets, id, at, el, emit) {
 const once = (f, key) => (f.done.has(key) ? false : (f.done.add(key), true));
 
 function afterHit(f, me, { foe, hit, dx, dz }, targets, emit) {
-  const { rules } = f.traits, blade = f.build.blade.el;
+  const { rules } = f.traits, blade = f.build.blade.el, gun = f.build.gun.el;
   if (hit.by === 'blade') {
+    if (f.rage > 0) { f.hp = Math.min(100 - f.scar, f.hp + 4); emit('drink', { x: foe.x, z: foe.z }); }
     if (rules.thirst && hit.back) { f.hp = Math.min(100 - f.scar, f.hp + 5 * rules.thirst); emit('drink', { x: foe.x, z: foe.z }); }
     if (!big(f, hit)) return;
     if (rules.echo) f.echoes.push({ id: foe.id, t: 0.42, dx, dz });
     if (rules.powder && last(f, hit) && f.drum.length && once(f, 'powder')) {
-      const round = f.drum.pop(), el = round === 'plain' ? null : round;
+      const { el } = f.build.gun;
+      f.drum.pop();
       emit('charm', { id: 'powder', x: foe.x, z: foe.z, r: 1, el });
       smite(emit, 'powder', foe, me, el);
     }
@@ -166,27 +179,24 @@ function afterHit(f, me, { foe, hit, dx, dz }, targets, emit) {
   }
   f.shotAt = foe.id;
   if (rules.noose && hit.drawn && once(f, 'noose')) {
-    emit('charm', { id: 'noose', x: foe.x, z: foe.z, r: RULES.noose.reach, el: hit.el });
+    emit('charm', { id: 'noose', x: foe.x, z: foe.z, r: RULES.noose.reach, el: gun });
     for (const o of around(targets, foe, RULES.noose.reach)) if (bodyOf(o) !== bodyOf(foe)) smite(emit, 'noose', o, foe);
   }
   if (rules.bounce && once(f, 'bounce')) {
     const next = around(targets, foe, RULES.bounce.reach).filter((o) => bodyOf(o) !== bodyOf(foe)).sort((a, b) => away(a, foe) - away(b, foe))[0];
-    if (next) { emit('charm', { id: 'bounce', x: foe.x, z: foe.z, tx: next.x, tz: next.z, el: hit.el }); smite(emit, 'bounce', next, foe, hit.el); }
+    if (next) { emit('charm', { id: 'bounce', x: foe.x, z: foe.z, tx: next.x, tz: next.z, el: gun }); smite(emit, 'bounce', next, foe, gun); }
   }
-  if (rules.back && hit.pierced && once(f, 'back')) { loadBack(f, hit.el, emit); }
-}
-
-function loadBack(f, el, emit) {
-  if (f.drum.length >= f.traits.drum) return;
-  f.drum.push(el ?? 'plain');
-  emit('load', { n: 1 });
+  if (rules.back && hit.pierced && once(f, 'back')) loadRounds(f, 1, emit);
 }
 
 function afterShot(f, me, e, targets, emit) {
-  const { rules } = f.traits;
-  f.fired++;
+  const { rules, perks } = f.traits;
+  const one = worth(f.build.gun.type);
+  f.fired += one;
+  if (perks.has('smoke')) f.cool.blade = Math.max(0, f.cool.blade - one);
   if (rules.blast && e.missed) burst(f, targets, 'blast', { x: me.x + e.dx * e.end, z: me.z + e.dz * e.end }, e.el, emit);
-  if (rules.raven && f.fired % 6 === 0) {
+  if (rules.raven && f.fired >= 5.9) {
+    f.fired = 0;
     const goal = targets.find((o) => o.id === f.shotAt) ?? targets[0];
     if (goal) { f.raven = { id: goal.id, left: Math.round(5 * rules.raven), t: 0.9 }; emit('raven', { goal: goal.id }); }
   }
@@ -195,7 +205,7 @@ function afterShot(f, me, e, targets, emit) {
 function afterRoll(f, me, emit) {
   const { rules } = f.traits;
   if (rules.trail) f.burning = 0;
-  if (rules.breath) { f.part += rules.breath; const n = Math.floor(f.part + 1e-6); f.part -= n; if (n) loadRounds(f, n, emit); }
+  if (rules.breath) loadRounds(f, rules.breath, emit);
 }
 
 /** Puts the rules between the fight and the world: every blow, shot and roll passes through here. */
@@ -264,44 +274,45 @@ export function stepCharms(f, me, targets, dt, emit, ride) {
     r.t = 0.62;
     if (--r.left <= 0) { f.raven = null; emit('raven', { goal: null }); }
   }
-  if (ride && rules.saddle && ride.v > 9) {
-    f.part += dt * 0.6 * rules.saddle;
-    if (f.part >= 1) { f.part -= 1; loadRounds(f, 1, emit); }
-  }
+  if (ride && rules.saddle && ride.v > 9) loadRounds(f, dt * 0.6 * rules.saddle, emit);
 }
 
 /** Somebody died by this hand. hand: 'blade' | 'gun' | 'charm'. */
 export function killed(f, me, { x, z, hand, heavy }, targets, emit) {
-  const { rules, curses } = f.traits;
+  const { rules, curses, perks } = f.traits;
+  if (f.doom > 0) { f.doom = 0; f.hp = Math.min(100 - f.scar, 30); f.safe = Math.max(f.safe, 0.6); emit('spared', {}); }
+  if (hand === 'blade' && perks.has('meat')) { f.breath = f.traits.breath; f.hp = Math.min(100 - f.scar, f.hp + 5); }
+  if (hand === 'blade' && heavy && perks.has('again')) f.cool.blade = 0;
   if (curses.has('dry')) f.hp = Math.min(100 - f.scar, f.hp + 14);
-  if (rules.debt && hand === 'blade') { f.free = Math.max(f.free, Math.round(3 * rules.debt)); emit('free', { n: f.free }); }
+  if (rules.debt && hand === 'blade') { f.free = Math.max(f.free, Math.ceil(f.traits.drum * 0.5 * rules.debt)); emit('free', { n: f.free }); }
   if (rules.bones && hand === 'blade' && heavy) burst(f, targets, 'bones', { x, z }, null, emit);
 }
 
-/** What the rounds for one shot are and what they cost; null when there is nothing to shoot with. */
+/** What the coming shot is made of and what it costs: { hot: 0 or 1 }, or null when there is nothing to shoot with. */
 export function spend(f) {
-  const { rules } = f.traits, g = GUNS[f.build.gun.type], full = g.rounds === Infinity ? 4 : g.rounds;
+  const { rules } = f.traits;
   f.lastRound = f.doubled = false;
-  if (f.free > 0) { f.free--; return { n: full, el: f.drum[0] ?? 'plain', free: true }; }
+  if (f.free > 0) { f.free--; return { hot: 1, free: true }; }
   if (!f.drum.length) {
-    if (!rules.veins || f.hp <= 6) return null;
-    f.hp -= Math.min(f.hp - 1, 5 / rules.veins);
+    const price = (3.5 * worth(f.build.gun.type) + 1.5) / (rules.veins ?? 1);
+    if (!rules.veins || f.hp <= price + 1) return null;
+    f.hp -= price;
     f.calm = 0;
-    return { n: full, el: 'blood', bled: true };
+    return { hot: 1, bled: true };
   }
-  const n = Math.min(g.rounds, f.drum.length), [el] = f.drum.splice(0, n);
-  if (rules.twice && f.drum.length >= n) { f.drum.splice(0, n); f.doubled = true; }
+  const hot = f.drum.shift() === 'hot' ? 1 : 0;
+  if (rules.twice && f.drum.length) { f.drum.shift(); f.doubled = true; }
   f.lastRound = f.drum.length === 0;
-  return { n, el };
+  return { hot };
 }
-export const canShoot = (f) => f.drum.length > 0 || f.free > 0 || (!!f.traits.rules.veins && f.hp > 6);
+export const canShoot = (f) => f.drum.length > 0 || f.free > 0 || (!!f.traits.rules.veins && f.hp > (3.5 * worth(f.build.gun.type) + 1.5) / f.traits.rules.veins + 1);
 
 /** Damage of a blow that a rule strikes by itself, for the server; null if these weapons have no such rule. */
 export function charmPower(build, { id, el }) {
   const r = RULES[id], b = r?.blast, item = r && build[r.hand], k = item?.rules?.find((x) => x.id === id)?.k;
   if (!b || !k) return null;
-  const base = b.blade ? BLADES[item.type].dmg * 1.5 * b.blade : b.gun ? GUNS[item.type].dmg * (GUNS[item.type].rounds === Infinity ? 3 : GUNS[item.type].rounds) * b.gun : b.dmg;
-  return { dmg: base * k * item.power, poise: b.poise, el: el ?? null, marks: b.marks ?? 1, barrel: r.hand === 'gun' ? item.el : null, heavy: false, fling: b.fling };
+  const base = b.blade ? BLADES[item.type].dmg * 1.5 * b.blade : b.gun ? GUNS[item.type].dmg * (GUNS[item.type].needsAim ? 0.6 : 1) * b.gun : b.dmg;
+  return { dmg: base * k * item.power, poise: b.poise, el: el ?? null, marks: b.marks ?? 1, heavy: false, fling: b.fling };
 }
 
 /** The leap out of a swap to the blade. */

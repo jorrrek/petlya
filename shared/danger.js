@@ -1,5 +1,5 @@
 // Judges, on the side of whoever is being attacked, whether an enemy's strike or bullet touched him.
-import { ACT, FOES, strikeTouches } from './foes.js';
+import { ACT, ELITE, FOES, strikeTouches } from './foes.js';
 import { FOOT } from './move.js';
 import { takeBlow } from './fighter.js';
 
@@ -21,7 +21,7 @@ export class Danger {
     this.settled.set(view.id, key);
     const d = Math.hypot(me.x - view.x, me.z - view.z) || 1;
     // A sweep throws you along with the blade, everything else straight away from the attacker.
-    return takeBlow(f, me, { dmg: s.dmg, scar: s.scar, push: s.push, dx: (me.x - view.x) / d, dz: (me.z - view.z) / d, foe: view.id, heavy: !!s.heavy }, emit);
+    return takeBlow(f, me, { dmg: s.dmg * (view.elite ? ELITE.bite : 1), scar: s.scar, push: s.push, dx: (me.x - view.x) / d, dz: (me.z - view.z) / d, foe: view.id, heavy: !!s.heavy }, emit);
   }
 
   /** b: { f, x, z, dx, dz, v, far, dmg, stop? }; stop() removes its picture once it has hit. */

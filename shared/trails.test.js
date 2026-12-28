@@ -1,11 +1,14 @@
+import * as out from './outskirts.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLACES, ROADS, EDGE, HALF, CURSED_Z, PROPS, GRAVES, BUILDINGS, height, collide, roadDistance } from './world.js';
 import { POIS, DRESSING, CAMPS, SPAWNS } from './layout.js';
 import { SOLID, WIRES, FENCES, BONES, GIBBETS } from './traces.js';
 import { clearWay, findPath } from './nav.js';
-import { TRAILS, STASHES, ARENA, REFUGES } from './trails.js';
+import { TRAILS as trails, STASHES as stashes, ARENA, REFUGES } from './trails.js';
 
+const TRAILS = trails.filter(p => !out.OUT_TRAILS.includes(p));
+const STASHES = stashes.filter(p => !out.OUT_STASHES.includes(p));
 const { town, gallows } = PLACES;
 const point = ([x, z]) => ({ x, z });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -57,7 +60,7 @@ function walk({ id, points, kind, loop }) {
 
 test('patrols, lengths and exclusion zones', () => {
   assert.ok(TRAILS.length === 22);
-  const ids = [...TRAILS, ...STASHES].map(a => a.id);
+  const ids = [...trails, ...stashes].map(a => a.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(TRAILS.filter(t => t.when === 'day').length, 9);
   assert.equal(TRAILS.filter(t => t.when === 'night').length, 10);
@@ -171,7 +174,7 @@ for (const time of ['day', 'night']) test(time + ' road encounters', () => {
   const active = p => p.when === 'any' || p.when === time;
   const groups = SPAWNS.filter(active).map(p => () => p);
   const fixed = groups.length;
-  for (const t of TRAILS.filter(active)) {
+  for (const t of trails.filter(active)) {
     const line = walk(t), cycle = length(line);
     groups.push((s, phase) => position(line, (phase * cycle + s * 1.5) % cycle));
   }

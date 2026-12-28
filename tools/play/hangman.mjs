@@ -63,14 +63,14 @@ try {
   await shot('cut');
 
   await stand(1.2, 2.2);
-  await beat('legL', 16);
+  await beat('legL', 34);
   check('the leg gives way', await until(() => window.game.foes.boss.act === 2, 3000));
   await sleep(1100);
   await shot('kneel');
   check('the head can be reached', await p.evaluate(() => window.game.foes.targets().some((o) => o.part === 'head')));
   await boss({ hp: 3900 });
   check('second phase', await until(() => window.game.foes.boss.boss.phase === 2, 12000));
-  await beat('arm', 16);
+  await beat('arm', 30);
   check('the arm drops the axe', await until(() => window.game.foes.boss.boss.broken.arm, 4000));
   await look(9000);
   await boss({ hp: 1650 });

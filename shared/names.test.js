@@ -108,11 +108,11 @@ test('Счёт убийств от нуля до 9999', () => {
 
 test('Имена владельцев остаются без изменений', () => {
   const names = ['Анна', 'Пётр', 'Илья', 'Фома', 'Вера', 'Семён'];
-  assert.equal(OWNERS([]), 'Прежние владельцы неизвестны.');
+  assert.equal(OWNERS([]), 'Хозяева неизвестны.');
   for (let n = 1; n <= 6; n++) {
     const sample = names.slice(0, n);
     const line = OWNERS([...sample]);
     russian(line);
-    assert.equal(line, (n === 1 ? 'Прежний владелец — ' : 'Прежние владельцы — ') + sample.join(', ') + '.');
+    assert.equal(line, (n === 1 ? 'Хозяин — ' : 'Хозяева — ') + sample.join(', ') + '.');
   }
 });

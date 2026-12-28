@@ -2,7 +2,6 @@
 import { charmPower } from './charms.js';
 import { SKILLS } from './skills.js';
 
-export const DRUM = 6;
 export const ELEMENTS = ['fire', 'rot', 'storm', 'blood'];
 
 /**
@@ -39,16 +38,24 @@ export const BLADES = {
 export const CHARGE = { least: 0.2, full: 0.75, dmg: [1.3, 2.2], poise: [1.5, 2.5], load: 2, walk: 0.35 };
 
 /**
- * Guns. `gap` between shots, `walk` share of running speed while shooting, `raise` before the very first shot.
- * `rounds` spent by one shot. `kick`: metres the shot throws its owner back.
- * `aim`: holding the button that long makes the shot `aimed` times stronger.
+ * Guns live on their own rounds, and every one of them keeps those in its own way:
+ *   revolver a cylinder of six, pistols two clips of five, sawnoff two shells in two barrels, musket a single ball.
+ * `room`: how many it holds. `feed`: how many landed cuts of a blade make one hot round. `load`: seconds for one round to find its way in
+ * while the hands are free; `reload`: seconds for all of it when one stops to do it. A press inside QUICK of that time ends it at once, and every round is hot.
+ * `gap` between shots, `walk` share of running speed while shooting, `raise` before the very first shot.
+ * `kick`: metres the shot throws its owner back. `aim`: holding the button that long makes the shot `aimed` times stronger.
  */
 export const GUNS = {
-  revolver: { dmg: 17, poise: 10, range: 17, gap: 0.34, raise: 0.1, walk: 0.7, rounds: 1, aim: 0.55, aimed: 1.8, stop: 0.03, kick: 0 },
-  pistols: { dmg: 10, poise: 5, range: 11, gap: 0.15, raise: 0.1, walk: 0.92, rounds: 1, auto: true, stop: 0, kick: 0 },
-  sawnoff: { dmg: 19, poise: 26, range: 6.5, gap: 0.55, raise: 0.12, walk: 0.6, rounds: 2, cone: 34, stop: 0.07, kick: 1.3 },
-  musket: { dmg: 21, poise: 11, range: 26, gap: 0.7, raise: 0.12, walk: 0.35, rounds: Infinity, aim: 0.45, needsAim: true, pierce: true, stop: 0.09, kick: 0.5 },
+  revolver: { room: 6, feed: 1, load: 0.62, reload: 1.25, dmg: 17, poise: 10, range: 17, gap: 0.34, raise: 0.1, walk: 0.7, aim: 0.55, aimed: 1.8, stop: 0.03, kick: 0 },
+  pistols: { room: 10, feed: 0.5, load: 0.36, reload: 1.4, dmg: 10, poise: 5, range: 11, gap: 0.15, raise: 0.1, walk: 0.92, auto: true, stop: 0, kick: 0 },
+  sawnoff: { room: 2, feed: 2, load: 1.5, reload: 1.1, dmg: 37, poise: 50, range: 6.5, gap: 0.42, raise: 0.12, walk: 0.6, cone: 34, heavy: true, stop: 0.07, kick: 1.3 },
+  musket: { room: 1, feed: 4, load: 2.6, reload: 1.9, dmg: 98, poise: 62, range: 26, gap: 0.5, raise: 0.12, walk: 0.35, aim: 0.45, needsAim: true, pierce: true, heavy: true, stop: 0.09, kick: 0.5 },
 };
+/** How much of a full gun one shot is, against a sixth of a cylinder: for rules that count shots. */
+export const worth = (type) => Math.min(4, 6 / GUNS[type].room);
+/** Cold rounds are the gun's own. A blade that lands makes them hot: they hit harder and break a raised arm. */
+export const ROUND = { cold: 0.82, hot: 1.25 };
+export const QUICK = [0.5, 0.68];
 
 /** warm: blows that must land before a swap counts as a quick draw again. */
 export const SWAP = { time: 0.16, window: 0.5, draw: 1.3, warm: 2, leap: 1.8 };
@@ -77,7 +84,8 @@ const mix = ([a, b], k) => a + (b - a) * k;
  * `hit` describes what connected, small enough to send over the wire:
  *   blade: { by: 'blade', step, charge: 0..1 | null, back }      skill: true replaces step, charge and aim by the weapon's trick
  *   charm: { by: 'charm', id, el } a blow struck by a rule of the weapon.   k multiplies the damage: what rules and curses add
- *   gun:   { by: 'gun', rounds, el, aimed, drawn, far: 0..1, pierced }
+ *   gun:   { by: 'gun', hot: was the round hot, 0 or 1, aimed, drawn, far: 0..1, pierced }
+ * `sharp` in the answer: a shot that can knock a raised weapon aside.
  */
 export function hitPower(build, hit) {
   if (hit.by === 'charm') return charmPower(build, hit);
@@ -103,11 +111,11 @@ function plainPower(build, hit) {
   }
   if (trick) {
     const g = GUNS[build.gun.type], k = trick.cone ? 1 - 0.4 * hit.far : 1;
-    return { dmg: g.dmg * trick.dmg * k * build.gun.power, poise: g.poise * trick.poise * k, el: hit.el, marks: 1, barrel: build.gun.el, heavy: !!(trick.pin || trick.cone), pin: trick.pin };
+    return { dmg: g.dmg * trick.dmg * k * build.gun.power, poise: g.poise * trick.poise * k, el: build.gun.el, marks: 1, heavy: !!(trick.pin || trick.cone), pin: trick.pin, sharp: !!trick.pin };
   }
-  const g = GUNS[build.gun.type], n = Math.min(hit.rounds, g.rounds);
-  const k = (hit.aimed ? g.aimed ?? 1 : 1) * (hit.drawn ? SWAP.draw : 1) * (g.cone ? 1 - 0.65 * hit.far : 1) * (hit.pierced ? 0.7 : 1);
-  return { dmg: g.dmg * n * k * build.gun.power, poise: g.poise * n * k, el: hit.el, marks: 1, barrel: build.gun.el, heavy: hit.aimed || n > 1 };
+  const g = GUNS[build.gun.type];
+  const k = mix([ROUND.cold, ROUND.hot], hit.hot ?? 0) * (hit.aimed ? g.aimed ?? 1 : 1) * (hit.drawn ? SWAP.draw : 1) * (g.cone ? 1 - 0.65 * hit.far : 1) * (hit.pierced ? 0.7 : 1);
+  return { dmg: g.dmg * k * build.gun.power, poise: g.poise * k, el: build.gun.el, marks: 1, heavy: !!hit.aimed || !!g.heavy, sharp: !!hit.aimed || !!hit.drawn || hit.hot > 0.5 || !!g.needsAim };
 }
 
 /** What everyone wakes up with. */

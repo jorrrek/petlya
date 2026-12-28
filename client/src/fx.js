@@ -400,6 +400,7 @@ uniform sampler2D uMap; uniform vec3 uFog; uniform float uDensity;
 varying vec2 vUv; varying vec4 vColor; varying vec3 vLight; varying float vDepth; varying float vAdd;
 void main() {
   vec4 t = texture2D(uMap, vUv);
+  t.rgb = vec3(dot(t.rgb, vec3(0.3333))); // the sheet is grey; whatever colour a browser has stirred into it is noise
   float a = t.a * vColor.a;
   if (a < 0.008) discard;
   float f = (1.0 - exp(-uDensity * uDensity * vDepth * vDepth)) * (1.0 - 0.6 * vAdd);

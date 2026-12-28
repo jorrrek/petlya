@@ -140,6 +140,8 @@ export function createAmbient({ scene, height, motes, phone, audio, camera }) {
         start(last === main || (last && random() < .28) ? 'gust' : main, me);
       }
       elapsed += dt;
+      // Leaves and lights keep the traveller company instead of staying where they began.
+      if (kind !== 'crows') { x += me.vx * dt * .75; z += me.vz * dt * .75; }
       const left = duration[kind] - elapsed;
       if (left <= 0) return hide();
       const fade = smooth(0, 1.4, Math.min(elapsed, left));

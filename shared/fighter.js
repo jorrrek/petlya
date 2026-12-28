@@ -1,8 +1,8 @@
 // How a hero fights: one state machine for the player's own body and for the test bots.
 // It never draws or sends anything. It changes the fighter and the feet, and tells what happened through `emit`.
-import { BLADES, CHARGE, GUNS, HEAL, SWAP } from './arsenal.js';
-import { canShoot, charmed, pace, pounceOf, spend, stepCharms, traitsOf } from './charms.js';
-import { angleTo, bladeTarget, bodyOf, gunTarget, lineOfFire, loadRounds, within } from './hands.js';
+import { BLADES, CHARGE, GUNS, HEAL, QUICK, SWAP } from './arsenal.js';
+import { canShoot, charmed, pace, pounceOf, putOff, spend, stepCharms, traitsOf } from './charms.js';
+import { angleTo, bladeTarget, bodyOf, gunTarget, heat, lineOfFire, loadRounds, slipIn, within } from './hands.js';
 import { FOOT, glide, startRoll, stepFoot, wrap } from './move.js';
 import { parry, startSkill, stepFlying, stepSkill } from './skills.js';
 import { clamp } from './world.js';
@@ -15,9 +15,12 @@ const READY = 1.4; // seconds the gun stays raised after a shot
 const MERCY = 0.8; // nobody can touch you for this long after a heavy blow
 const KNOCK = 0.42;
 const HOLD_LIMIT = 1.6;
+const RELOAD = { wait: 0.9, walk: 0.85, near: 4.2 }; // seconds of peace before rounds slip in by themselves; closer than this a dry gun means the blade
+const LOW = 33; // below this one is near the edge
+const HEAVY = 10; // a scar this deep is a heavy wound
 
 export const newFighter = (build, traits = traitsOf(build)) => ({
-  build, traits, hp: 100, scar: 0, hand: 'blade', drum: [], part: 0, heals: traits.heals,
+  build, traits, hp: 100, scar: 0, hand: 'blade', drum: Array(traits.drum).fill('cold'), part: 0, fill: 0, quiet: 9, heals: traits.heals, // quiet: seconds since the last shot or swing
   act: null, t: 0, // what the hands are doing and for how long
   want: {}, // remembered presses: seconds left
   stop: 0, safe: 0, rolled: 9, breath: DODGE.breath, calm: 99, mercy: 0, // rolled: seconds since the last roll began
@@ -26,13 +29,17 @@ export const newFighter = (build, traits = traitsOf(build)) => ({
   cool: { blade: 0, gun: 0 }, skill: null, flying: null, // tricks: seconds to wait, the running one, an axe in the air
   // What charms.js keeps: fires on the ground, blows to come back, the raven, free shots, counters.
   clock: 0, fields: [], echoes: [], scorched: new Map(), done: new Set(), raven: null, burning: null, free: 0, fired: 0, blows: 0, toll: false, pounce: 0, shotAt: null,
+  rage: 0, doom: 0, doomed: 0, // the knots: blood for blood, a death put off and when the next one may be
 });
+const knot = (f, id) => f.traits.perks.has(id);
+const edge = (f) => f.hp < LOW;
 
-/** Other weapons in the same hands. */
-export function dress(f, build) {
+/** Other weapons in the same hands. Another gun comes loaded, but only with cold rounds. */
+export function dress(f, build, perks = [...f.traits.perks]) {
+  const same = f.build.gun.id === build.gun.id;
   f.build = build;
-  f.traits = traitsOf(build);
-  f.drum.length = Math.min(f.drum.length, f.traits.drum);
+  f.traits = traitsOf(build, perks);
+  if (same) f.drum.length = Math.min(f.drum.length, f.traits.drum); else f.drum = Array(f.traits.drum).fill('cold');
   f.heals = Math.min(f.heals, f.traits.heals);
   f.raven = null;
   f.free = 0;
@@ -44,7 +51,7 @@ export const ceiling = (f) => 100 - f.scar;
 // ---------- the blade ----------
 
 function startSwing(f, me, intent, targets, emit) {
-  const w = BLADES[f.build.blade.type], step = f.chainFor > 0 ? f.chain % w.chain.length : 0, s = w.chain[step];
+  const w = BLADES[f.build.blade.type], spun = knot(f, 'swing') && f.rolled < 0.95, step = spun ? w.chain.length - 1 : f.chainFor > 0 ? f.chain % w.chain.length : 0, s = w.chain[step];
   const lunge = w.lunge * (f.leap > 0 ? pounceOf(f) : 1), v = pace(f, 'blade'), { best, face } = bladeTarget(f, me, intent, targets, w.reach + lunge);
   f.act = 'swing';
   f.t = 0;
@@ -65,13 +72,9 @@ function releaseHeavy(f, me, intent, targets, emit) {
 }
 
 function load(f, s, emit) {
-  const amount = s.w.load * (s.heavy ? CHARGE.load : 1);
-  const room = 3 - s.loaded;
-  f.part += Math.min(room, amount);
+  const amount = s.w.load * (s.heavy ? CHARGE.load : 1), room = 3 - s.loaded;
   s.loaded += amount;
-  const n = Math.floor(f.part);
-  f.part -= n;
-  if (n) loadRounds(f, n, emit);
+  loadRounds(f, Math.min(room, amount), emit);
 }
 
 /** The cut travels across its arc, so a crowd is struck one after another. */
@@ -80,15 +83,16 @@ function cutThrough(f, me, targets, ride, emit) {
   for (const o of targets) {
     if (s.hit.has(bodyOf(o))) continue;
     const d = Math.hypot(o.x - me.x, o.z - me.z), off = wrap(angleTo(me, o) - me.face);
-    if (d - o.r > s.w.reach + s.wide + (ride ? 0.7 : 0) || Math.abs(off) > half + Math.asin(Math.min(1, o.r / Math.max(d, o.r)))) continue;
+    if (d - o.r > s.w.reach + s.wide + (knot(f, 'span') ? 0.45 : 0) + (ride ? 0.7 : 0) || Math.abs(off) > half + Math.asin(Math.min(1, o.r / Math.max(d, o.r)))) continue;
     // side 1 travels from the right hand (negative angles) to the left.
     if ((off * s.side + half) / (2 * half) > done + 0.35) continue;
     if (!s.hit.size) f.warm += s.heavy ? SWAP.warm : 1;
     s.hit.add(bodyOf(o));
-    f.landed = SWAP.window;
+    f.landed = SWAP.window * (knot(f, 'warm') ? 2 : 1);
     const back = Math.cos(wrap(o.face - me.face)) > 0.45;
     emit('hit', { foe: o, hit: { by: 'blade', step: s.step, charge: s.charge, back, ride: ride ? clamp(ride.v / 16.5, 0, 1) : 0 }, dx: Math.sin(me.face + off * 0.5), dz: Math.cos(me.face + off * 0.5), side: s.side });
     if (s.loaded < 3) load(f, s, emit);
+    if (s.heavy && s.hit.size === 1 && knot(f, 'handful')) loadRounds(f, 1, emit);
     // The weight of the blow: the first body stops the blade the longest.
     f.stop = Math.min(0.14, Math.max(f.stop, 0) + (s.hit.size === 1 ? s.w.stop * (s.heavy ? 1.5 : s.k) : 0.025));
   }
@@ -148,10 +152,11 @@ function stepSwing(f, me, intent, targets, dt, ride, emit) {
 // ---------- the gun ----------
 
 function fire(f, me, intent, targets, { aimed = false }, emit) {
+  if (f.draw > 0 && knot(f, 'draw')) f.free++;
   const load = spend(f);
   if (!load) { f.act = null; return; }
   const g = GUNS[f.build.gun.type], drawn = f.draw > 0, { best, face } = gunTarget(f, me, intent, targets, g.range);
-  const sharp = aimed || f.sharp > 0, { n } = load, el = load.el === 'plain' ? null : load.el, through = !!g.pierce || !!f.traits.rules.back;
+  const sharp = aimed || f.sharp > 0, { hot } = load, el = f.build.gun.el ?? null, through = !!g.pierce || !!f.traits.rules.back;
   const a = face + (sharp || g.cone ? 0 : (g.auto ? 4 : 1.2) * RAD * Math.sin(f.shots = (f.shots ?? 0) + 2.4));
   const dx = Math.sin(a), dz = Math.cos(a);
   f.target = best?.id ?? f.target;
@@ -159,9 +164,9 @@ function fire(f, me, intent, targets, { aimed = false }, emit) {
   me.face = wrap(face);
 
   const { struck, clear, end } = lineOfFire(me, targets, g.cone ? face : a, { ...g, pierce: through });
-  emit('shot', { dx, dz, end, wall: !struck.length && clear < g.range, missed: !struck.length, el, rounds: n, aimed: sharp, drawn, type: f.build.gun.type });
+  emit('shot', { dx, dz, end, wall: !struck.length && clear < g.range, missed: !struck.length, el, hot, aimed: sharp, drawn, type: f.build.gun.type });
   struck.forEach(({ o, d, dx, dz }, i) => {
-    emit('hit', { foe: o, hit: { by: 'gun', rounds: n, el, aimed: sharp, drawn, far: clamp((d - o.r - 1) / (g.range - 1), 0, 1), pierced: i > 0 && through }, dx, dz, side: 0 });
+    emit('hit', { foe: o, hit: { by: 'gun', hot, aimed: sharp, drawn, far: clamp((d - o.r - 1) / (g.range - 1), 0, 1), pierced: i > 0 && through }, dx, dz, side: 0 });
   });
   if (struck.length) f.stop = Math.max(f.stop, g.stop * (sharp ? 1.6 : 1));
   f.gap = g.gap / pace(f, 'gun');
@@ -171,15 +176,35 @@ function fire(f, me, intent, targets, { aimed = false }, emit) {
   f.kick = g.kick;
 }
 
+/** Stops to fill the drum. Rounds go in one by one, so whoever is interrupted keeps those; a press in the right moment ends it at once. */
+function startReload(f, emit) {
+  Object.assign(f, { act: 'reload', t: 0, tried: false, had: f.drum.length, steady: false });
+  emit('reload', { time: GUNS[f.build.gun.type].reload / pace(f, 'gun') });
+}
+function stepReload(f, emit) {
+  const time = GUNS[f.build.gun.type].reload / pace(f, 'gun'), u = f.t / time, room = f.traits.drum;
+  if (f.want.attack > 0) {
+    f.want.attack = 0;
+    if (!f.tried) {
+      f.tried = true;
+      if (u >= QUICK[0] && u <= QUICK[1]) { heat(f, room, emit); f.sharp = 2.5; f.act = null; emit('snap', {}); return; }
+      if (u > 0.12) emit('fumble', {});
+    }
+  }
+  const due = Math.min(room, f.had + Math.floor(u * (room - f.had) + 1e-6));
+  if (f.drum.length < due) slipIn(f, due - f.drum.length, emit);
+  if (u >= 1) { slipIn(f, room, emit); f.act = null; }
+}
+
 function stepGun(f, me, intent, targets, dt, ride, emit) {
-  const g = GUNS[f.build.gun.type];
+  const g = GUNS[f.build.gun.type], aiming = knot(f, 'steady') ? g.aim / 1.5 : g.aim;
   if (f.act === 'raise' && f.t >= (f.draw > 0 || f.ready > 0 ? 0 : g.raise)) {
     if (!intent.held) f.let = true;
     if (g.needsAim) { f.act = 'aim'; f.t = 0; f.power = 0; } else if (g.auto || f.draw > 0 || f.let) fire(f, me, intent, targets, {}, emit);
     else if (f.t >= TAP && g.aim) { f.act = 'aim'; f.t = 0; f.power = 0; emit('aim'); } else if (f.t >= TAP) fire(f, me, intent, targets, {}, emit);
   } else if (f.act === 'aim') {
-    f.power = clamp(f.t / g.aim, 0, 1);
-    if (f.power >= 1 && f.power - dt / g.aim < 1 && !f.steady) { f.steady = true; emit('steady'); }
+    f.power = clamp(f.t / aiming, 0, 1);
+    if (f.power >= 1 && f.power - dt / aiming < 1 && !f.steady) { f.steady = true; emit('steady'); }
     const early = !intent.held || f.let;
     if (early && (f.power >= 1 || !g.needsAim)) { f.steady = false; fire(f, me, intent, targets, { aimed: f.power >= 1 && !g.needsAim }, emit); }
     if (!intent.held) f.let = true; // a tap with a musket still takes its time and then fires
@@ -196,6 +221,7 @@ const stepEmpty = (f, me, intent, dt, ride) => { if (!ride) stepFoot(me, intent.
 // ---------- every frame ----------
 
 /**
+ * After a kill, a wound or a reaction the world calls killed() of charms.js, takeBlow() and reacted() below.
  * intent: { x, z, attack, held, roll, swap, heal, skill1, skill2, aim: {x, z} | null, loose }
  *   attack, roll, swap, heal, skill1, skill2 are true on the frame of the press; `aim` is a hand-made direction, `loose` means it came from a thumb.
  * targets: [{ id, x, z, r, face }]. ride: the horse under the hero, or null.
@@ -213,11 +239,21 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
     if (!(f.want.roll > 0 && !ride)) { f.stop -= dt; return; }
     f.stop = 0;
   }
-  for (const k of ['chainFor', 'landed', 'draw', 'leap', 'sharp', 'ready']) f[k] = Math.max(0, f[k] - dt);
+  for (const k of ['chainFor', 'landed', 'draw', 'leap', 'sharp', 'ready', 'rage', 'doomed']) f[k] = Math.max(0, f[k] - dt);
+  if (f.doom > 0 && (f.doom -= dt) <= 0) { f.doom = f.hp = 0; f.act = 'down'; f.t = 0; emit('down', {}); }
   f.breath = Math.min(f.traits.breath, f.breath + DODGE.regain * dt);
   f.calm += dt;
-  if (f.calm > 4 && f.act !== 'down' && f.traits.regen) f.hp = Math.min(ceiling(f), f.hp + 12 * dt);
-  for (const hand in f.cool) f.cool[hand] = Math.max(0, f.cool[hand] - dt);
+  if (f.act !== 'down' && f.doom <= 0) {
+    if (f.calm > 4 && f.traits.regen) f.hp = Math.min(ceiling(f), f.hp + 12 * dt);
+    else if (f.night > 0.5 && knot(f, 'dark')) f.hp = Math.min(ceiling(f), f.hp + 2.5 * dt);
+  }
+  const haste = knot(f, 'edge') && edge(f) ? 2 : 1;
+  for (const hand in f.cool) f.cool[hand] = Math.max(0, f.cool[hand] - dt * haste);
+  // Left in peace, the gun fills itself up, whichever hand is busy walking.
+  f.quiet = ['swing', 'charge', 'shot', 'aim', 'raise', 'skill'].includes(f.act) ? 0 : f.quiet + dt;
+  if (f.quiet > RELOAD.wait && f.act !== 'reload' && f.act !== 'down' && f.act !== 'hung' && f.drum.length < f.traits.drum) {
+    if ((f.fill += dt * pace(f, 'gun')) >= GUNS[f.build.gun.type].load) { f.fill = 0; slipIn(f, 1, emit); }
+  }
   if (f.flying) stepFlying(f, me, within(all, 'blade'), dt, emit);
   stepCharms(f, me, within(all, 'blade'), dt, say, ride);
   f.t += dt;
@@ -236,10 +272,10 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
   }
 
   if (f.want.roll > 0 && !cutting && !ride && !(f.act === 'skill' && f.skill.t < f.skill.k.free)) {
-    const tired = f.breath < 1;
+    const tired = f.breath < 1 && !(knot(f, 'slack') && edge(f));
     if (startRoll(me, intent.x, intent.z, tired)) {
       f.want.roll = 0;
-      f.breath = Math.max(0, f.breath - 1);
+      if (!(knot(f, 'slack') && edge(f))) f.breath = Math.max(0, f.breath - 1);
       f.safe = (tired ? DODGE.tiredSafe : DODGE.safe) * f.traits.safe;
       me.far *= f.traits.roll;
       f.rolled = 0;
@@ -253,7 +289,7 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
 
   if (f.act === 'skill') { if (stepSkill(f, me, intent, targets, dt, emit, ride)) f.act = null; return; }
 
-  const loose = !f.act || (f.act === 'swing' && f.t >= s.wind + s.cut) || f.act === 'charge' || f.act === 'aim' || (f.act === 'shot' && f.t > 0.06);
+  const loose = !f.act || (f.act === 'swing' && f.t >= s.wind + s.cut) || f.act === 'charge' || f.act === 'aim' || f.act === 'reload' || (f.act === 'shot' && f.t > 0.06);
   for (const [key, hand] of [['skill1', 'blade'], ['skill2', 'gun']]) {
     if (!(f.want[key] > 0 && loose)) continue;
     if (startSkill(f, me, hand, intent, within(all, hand), emit, ride)) { f.want[key] = 0; return; }
@@ -284,28 +320,35 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
     f.want.attack = 0;
     f.let = !intent.held;
     if (f.flying && (f.hand === 'blade' || !canShoot(f))) return stepEmpty(f, me, intent, dt, ride);
-    if (f.hand === 'gun' && !canShoot(f)) { f.hand = 'blade'; f.leap = 0.7; emit('swap', { hand: 'blade', dry: true }); }
-    if (f.hand === 'blade') startSwing(f, me, intent, targets, emit);
+    if (f.hand === 'gun' && !canShoot(f)) {
+      // Nothing to shoot with: somebody close gets the blade, otherwise there is time to load.
+      if (ride || targets.some((o) => Math.hypot(o.x - me.x, o.z - me.z) - o.r < RELOAD.near)) { f.hand = 'blade'; f.leap = 0.7; emit('swap', { hand: 'blade', dry: true }); } else startReload(f, emit);
+    }
+    if (f.act === 'reload') f.want.attack = 0;
+    else if (f.hand === 'blade') startSwing(f, me, intent, targets, emit);
     else { f.act = 'raise'; f.t = 0; f.steady = false; emit('raise', {}); }
   }
 
   let walk = 1, face = null, turn = FOOT.turn;
   if (f.act === 'swing') { stepSwing(f, me, intent, targets, dt, ride, emit); if (f.act === 'swing') return; }
   if (f.act === 'charge') {
-    f.power = clamp((f.t - CHARGE.least) / ((CHARGE.full - CHARGE.least) / pace(f, 'blade')), 0, 1);
+    f.power = clamp((f.t - CHARGE.least) / ((CHARGE.full - CHARGE.least) / pace(f, 'blade') / (knot(f, 'weight') ? 1.5 : 1)), 0, 1);
     if (!intent.held || f.t > HOLD_LIMIT) { releaseHeavy(f, me, intent, targets, emit); return; }
     const { best, face: to } = bladeTarget(f, me, intent, targets, BLADES[f.build.blade.type].reach + BLADES[f.build.blade.type].heavy.lunge);
     walk = CHARGE.walk;
     face = best ? angleTo(me, best) : to;
   } else if (f.act === 'heal') {
     walk = HEAL.walk;
-    if (!f.healed && f.t >= HEAL.at) { f.healed = true; f.heals--; f.hp = Math.min(ceiling(f), f.hp + HEAL.amount); emit('healed', {}); }
+    if (!f.healed && f.t >= HEAL.at) { f.healed = true; f.heals--; if (knot(f, 'stitch')) f.scar = Math.max(0, f.scar - 12); f.hp = Math.min(ceiling(f), f.hp + HEAL.amount); emit('healed', {}); }
     if (f.t >= HEAL.time) f.act = null;
+  } else if (f.act === 'reload') {
+    stepReload(f, emit);
+    walk = RELOAD.walk;
   } else if (f.hand === 'gun') {
     stepGun(f, me, intent, targets, dt, ride, emit);
     if (f.act === 'raise' || f.act === 'aim' || f.act === 'shot' || f.ready > 0) {
       const g = GUNS[f.build.gun.type], { face: to } = gunTarget(f, me, intent, targets, g.range);
-      walk = f.act ? g.walk * (f.act === 'aim' ? 0.55 : 1) : 1;
+      walk = !f.act || (f.act === 'aim' && knot(f, 'stroll')) ? 1 : g.walk * (f.act === 'aim' ? 0.55 : 1);
       if (f.act || targets.length) { face = to; turn = 24; }
     }
   }
@@ -344,7 +387,7 @@ function hang(f, me, emit) {
   f.scar = Math.min(75, f.scar + HANG.scar * f.traits.scar);
   f.hp = Math.min(f.hp - HANG.dmg, ceiling(f));
   letDown(f, emit, 'torn');
-  if (f.hp <= 0) { f.hp = 0; f.act = 'down'; f.t = 0; emit('down', {}); }
+  if (f.hp <= 0 && !putOff(f, emit)) { f.hp = 0; f.act = 'down'; f.t = 0; emit('down', {}); }
 }
 /** how: 'shot' by oneself, 'torn' after the whole time, 'friend' by somebody else's blow. */
 export function letDown(f, emit, how) {
@@ -368,6 +411,7 @@ export function takeBlow(f, me, blow, emit) {
     if (f.rolled < DODGE.sharp && f.sharp < 1) {
       f.breath = f.traits.breath;
       if (f.traits.rules.breath) loadRounds(f, 2, emit);
+      if (knot(f, 'moment')) loadRounds(f, 1, emit);
       f.sharp = 1.6;
       emit('sharp', {});
     }
@@ -377,10 +421,17 @@ export function takeBlow(f, me, blow, emit) {
   if (parry(f)) { emit('parry', { ...blow }); return 'dodged'; }
   const s = f.swing, iron = f.traits.rules.iron && (f.act === 'charge' || (f.act === 'swing' && f.t < s.wind + s.cut)) ? f.traits.rules.iron : 0;
   if (iron) blow = { ...blow, push: 0, dmg: blow.dmg * (1 - 0.45 * iron) };
+  if (f.act === 'charge' && knot(f, 'rooted')) blow = { ...blow, push: 0, dmg: blow.dmg * 0.67 };
+  if (knot(f, 'hide')) { const k = 1 - (0.33 * f.scar) / 75; blow = { ...blow, dmg: blow.dmg * k, scar: blow.scar * k }; }
+  if (f.doom > 0) { emit('hurt', { ...blow, push: 0 }); return 'hurt'; } // already dead, only later
+  const heavy = blow.scar >= HEAVY;
+  if (heavy && knot(f, 'toll')) f.rage = 5;
+  if (heavy && knot(f, 'spite')) loadRounds(f, 3, emit);
   f.hp -= blow.dmg;
   f.scar = Math.min(75, f.scar + blow.scar * f.traits.scar);
   f.hp = Math.min(f.hp, ceiling(f));
   f.calm = 0;
+  if (f.hp <= 0 && putOff(f, emit)) { emit('hurt', { ...blow, push: 0 }); return 'hurt'; }
   if (f.hp <= 0) {
     f.hp = 0;
     f.act = 'down';
@@ -399,4 +450,17 @@ export function takeBlow(f, me, blow, emit) {
   } else f.mercy = Math.max(f.mercy, 0.12);
   emit('hurt', { ...blow });
   return 'hurt';
+}
+
+/** Two elements have met on somebody by this hand. */
+export function reacted(f, emit) {
+  if (knot(f, 'alloy')) loadRounds(f, 2, emit);
+}
+
+/** A friend's hand: back on one's feet, with a deeper scar. */
+export function raised(f, emit) {
+  if (f.act !== 'down') return;
+  f.scar = Math.min(60, f.scar + 12);
+  Object.assign(f, { act: null, t: 0, hp: Math.min(ceiling(f), 45), safe: 1.2, mercy: 1.2, calm: 0, breath: f.traits.breath });
+  emit('raised', {});
 }

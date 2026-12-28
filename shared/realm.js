@@ -1,7 +1,7 @@
 // The living part of the world: what enemies think, how they move, and what a blow does to them.
 // Runs on the server and inside the bot tests. Players report their own dodges and hits; everything else is decided here.
 import { MARK, hitPower, reactionOf } from './arsenal.js';
-import { ACT, FOES } from './foes.js';
+import { ACT, ELITE, FOES } from './foes.js';
 import { HangmanMind } from './hangman.js';
 import { wrap } from './move.js';
 import { Guide, clearWay } from './nav.js';
@@ -22,14 +22,15 @@ export class Realm {
     this.say = say;
     this.now = 0;
     this.foes = new Map();
-    this.players = new Map(); // id -> { id, x, z, vx, vz, build, down, charging }
+    this.players = new Map(); // id -> { id, x, z, vx, vz, build, perks, down, charging, beacon }
     this.landing = new Map(); // player id -> moments when blows are due
     this.nextId = 1;
   }
 
   between(a, b) { return a + (b - a) * this.rand(); }
 
-  spawn(kind, x, z, pack = { members: [] }) {
+  /** more: { elite } */
+  spawn(kind, x, z, pack = { members: [] }, { elite = false } = {}) {
     const k = FOES[kind], p = { x: x + 0.01, z };
     for (let i = 0; i < 4 && collide(p, k.r + 0.1); i++);
     const f = {
@@ -38,8 +39,9 @@ export class Realm {
       home: { x: p.x, z: p.z }, pack, target: null, lost: 0, guide: new Guide(k.r > 0.6 ? 0.9 : 0.45),
       pause: this.between(...k.pause), side: this.rand() < 0.5 ? 1 : -1, turnIn: 1, ring: this.between(...k.orbit), still: 0,
       want: null, striking: false, last: -1, heavies: 0, away: 0, fear: 0, grit: 0, flinches: 0, behind: 0, blind: 0,
-      mark: null, weak: 0, bleed: 0, delay: 0,
+      mark: null, weak: 0, bleed: 0, delay: 0, elite,
     };
+    if (elite) { f.hp = f.max = k.hp * ELITE.hp; f.poise = f.full = k.poise * ELITE.poise; }
     if (k.rises) f.hidden = true; // lies in the ground until somebody comes close
     if (k.boss) f.mind = new HangmanMind(this, f);
     pack.members.push(f);
@@ -68,7 +70,7 @@ export class Realm {
     if (f.mind) return f.mind.live(dt);
     const { k } = f;
     f.calm += dt;
-    if (f.calm > 3) f.poise = Math.min(k.poise, f.poise + k.poise * 0.25 * dt);
+    if (f.calm > 3) f.poise = Math.min(f.full ?? k.poise, f.poise + k.poise * 0.25 * dt);
     if (f.calm > 1.5) f.flinches = 0;
     for (const key of ['grit', 'fear', 'away', 'still', 'delay']) f[key] = Math.max(0, f[key] - dt);
 
@@ -112,7 +114,8 @@ export class Realm {
     }
     // One can come up from behind, on foot and quietly.
     const hidden = best && f.target === null && Math.abs(wrap(Math.atan2(best.x - f.x, best.z - f.z) - f.face)) > 1.9;
-    const sight = k.sight * (f.target !== null ? 1.5 : hidden ? (Math.hypot(best.vx, best.vz) > 6 ? 0.8 : 0.35) : 1), far = !best || dist(f, best) > sight || dist(f, f.home) > LEASH;
+    // Some weapons glow in the dark, and everything comes to look.
+    const sight = k.sight * (best?.beacon ? 2 : 1) * (f.target !== null ? 1.5 : hidden ? (Math.hypot(best.vx, best.vz) > 6 ? 0.8 : 0.35) : 1), far = !best || dist(f, best) > sight || dist(f, f.home) > LEASH;
     if (f.target !== null) {
       f.lost = far ? f.lost + dt : 0;
       if (!best || f.lost > 2.5) { f.target = null; f.striking = false; f.goHome = true; return null; }
@@ -189,7 +192,7 @@ export class Realm {
 
   /** A walking pack: the first one alive leads along the trail, the rest keep behind him. trail: { points, loop, at, way } */
   patrol(f, trail, dt) {
-    const up = f.pack.members.filter((o) => o.act !== ACT.dead), rank = up.indexOf(f), first = up[0], pace = f.k.walk * 0.8;
+    const up = f.pack.members.filter((o) => o.act !== ACT.dead), rank = up.indexOf(f), first = up[0], pace = trail.brisk ? Math.max(f.k.walk, f.k.run * 0.55) : f.k.walk * 0.8;
     f.home.x = f.x;
     f.home.z = f.z;
     if (rank === 0) {
@@ -366,7 +369,7 @@ export class Realm {
       a = f.face + clamp(wrap(Math.atan2(p.x + p.vx * lead - f.x, p.z + p.vz * lead - f.z) - f.face), -0.3, 0.3);
     }
     const dx = Math.sin(a), dz = Math.cos(a), x = f.x + dx * 0.7, z = f.z + dz * 0.7;
-    this.say({ t: 'bullet', f: f.id, x, z, dx, dz, v: s.speed, far: ray(x, z, dx, dz, 24), dmg: s.dmg });
+    this.say({ t: 'bullet', f: f.id, x, z, dx, dz, v: s.speed, far: ray(x, z, dx, dz, 24), dmg: s.dmg * (f.elite ? ELITE.bite : 1) });
   }
 
   // ---------- being struck ----------
@@ -380,18 +383,23 @@ export class Realm {
     this.how = { h: hit.by, v: hit.by === 'blade' && hit.charge != null };
     this.part = part;
     power.dmg *= 1 + 0.8 * clamp(hit.ride ?? 0, 0, 1);
+    if (player.perks?.includes('breaker')) power.poise *= 1.33;
+    (f.hurtBy ??= new Set()).add(player.id);
     this.wound(f, power, dx, dz, player);
     return true;
   }
 
-  wound(f, { dmg, poise, el, barrel, heavy, marks = 1, pin = 0, fling = 0 }, dx, dz, by) {
+  wound(f, { dmg, poise, el, heavy, sharp = false, marks = 1, pin = 0, fling = 0 }, dx, dz, by) {
     const { k } = f, news = { t: 'hurt', f: f.id, by: by?.id ?? 0, dx, dz, heavy: !!heavy };
     if (f.act === ACT.stagger) dmg *= 1.35;
     if (this.now < f.weak) dmg *= 1.25;
+    // A careful or a hot shot at a raised weapon: that is what a gun is for.
+    const caught = sharp && f.act >= ACT.strike && f.t < f.wind && f.strike;
+    if (caught) { poise *= k.tough ? 2.2 : 3; news.caught = true; }
     if (f.mark?.el === 'storm') poise *= 1 + MARK.shake.storm * f.mark.n;
 
     // Another element on a marked body: the marks are eaten and something happens. It does not matter whose marks they were.
-    const spark = [barrel, el].find((e) => reactionOf(f.mark?.el, e)), r = spark && reactionOf(f.mark.el, spark);
+    const r = reactionOf(f.mark?.el, el);
     if (r) {
       const { n } = f.mark;
       f.mark = null;
@@ -412,7 +420,7 @@ export class Realm {
       }
     }
     if (pin) { f.pinned = this.now + pin * (k.tough ? 0.4 : 1); news.pin = pin * (k.tough ? 0.4 : 1); }
-    if (el) this.mark(f, el, marks, el === barrel || (!barrel && by?.build.gun.el === el));
+    if (el) this.mark(f, el, marks, by?.build.gun.el === el && by.build.blade.el === el);
     if (f.mark?.el === 'blood') f.bleed += dmg * 0.25;
 
     if (f.mind) { dmg = f.mind.wound(this.part, dmg, poise, by); news.part = this.part; }
@@ -425,11 +433,11 @@ export class Realm {
     if (f.mind) return this.say(news);
     f.poise -= poise;
     if (f.poise <= 0 && f.act !== ACT.stagger) {
-      f.poise = k.poise;
+      f.poise = f.full ?? k.poise;
       this.begin(f, ACT.stagger);
       this.yield(f);
       news.broke = true;
-    } else if (!k.tough && f.act !== ACT.stagger && f.act !== ACT.rise && f.grit <= 0 && !this.committed(f, heavy)) {
+    } else if (!k.tough && f.act !== ACT.stagger && f.act !== ACT.rise && f.grit <= 0 && (caught || !this.committed(f, heavy))) {
       // The third blow in a row is endured: it jumps away, or strikes through the pain.
       if (++f.flinches >= 3) {
         f.flinches = 0;
@@ -437,7 +445,7 @@ export class Realm {
         if (f.act < ACT.strike) { this.begin(f, ACT.none); if (this.rand() < 0.6) f.away = 0.45; else f.pause = 0; }
       } else { this.begin(f, ACT.flinch); this.yield(f); f.pause = this.between(0.15, 0.6); }
     }
-    const shove = (fling || Math.min(5, poise * 0.2)) * (k.tough ? 0.15 : 1);
+    const shove = (fling || Math.min(5, poise * 0.2)) * (k.tough ? 0.15 : f.elite ? 0.6 : 1);
     f.vx += dx * shove;
     f.vz += dz * shove;
     this.say(news);

@@ -1,4 +1,6 @@
 import { CURSED_DRESSING, CURSED_SPAWNS } from './cursed.js';
+import { OUT_DRESSING, OUT_SPAWNS } from './outskirts.js';
+import { WAY_DRESSING } from './wayside.js';
 
 export const POIS = [
   { id: 'relay', name: 'Сухая смена', x: 15, z: 115, r: 12, story: 'У огня стоят две телеги, между ними выстроены бочки.' },
@@ -432,5 +434,5 @@ export const SPAWNS = [
   { id: 'driver', x: -82, z: -34, r: 10, when: 'any', kind: 'brute', count: [1, 1] },
 ];
 
-DRESSING.push(...CURSED_DRESSING);
-SPAWNS.push(...CURSED_SPAWNS);
+DRESSING.push(...CURSED_DRESSING, ...OUT_DRESSING, ...WAY_DRESSING);
+SPAWNS.push(...CURSED_SPAWNS, ...OUT_SPAWNS);
