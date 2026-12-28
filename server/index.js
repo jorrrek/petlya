@@ -13,11 +13,13 @@ import { makeItem } from '../shared/forge.js';
 import { ACT, KINDS } from '../shared/foes.js';
 import { BELL, PARTS } from '../shared/hangman.js';
 import { Realm } from '../shared/realm.js';
+import { SNEAK_SPEED } from '../shared/stealth.js';
 import { DAY_LENGTH, EDGE, PLACES, clamp, nightness } from '../shared/world.js';
 import { fileServer } from './files.js';
 import { strike } from './duel.js';
 import { Growth } from './growth.js';
 import { Loot } from './loot.js';
+import { Duels } from './duels.js';
 import { Market, scatter } from './market.js';
 import { Mercy } from './mercy.js';
 import { createTeams } from './teams.js';
@@ -128,6 +130,7 @@ const loot = new Loot({
 const growth = new Growth({ players, send: tell, changed(p) { place(p); save(p); } }), traders = new Traders(loot);
 teams.bound = (p) => mercy.bound(p);
 const market = new Market(loot);
+const duels = new Duels(players, send);
 await loot.restore();
 realm.fallen = (f, by) => { growth.fallen(f, by); loot.fallen(f, by); };
 
@@ -136,6 +139,8 @@ function place(p) {
   const s = p.s, riding = s[8] > 0;
   const q = realm.players.get(p.id) ?? { id: p.id };
   Object.assign(q, { x: s[0], z: s[1], vx: riding ? Math.sin(s[6]) * s[7] : s[9], vz: riding ? Math.cos(s[6]) * s[7] : s[10], face: s[2], build: p.build, perks: p.own.perks, down: s[3] === 1 || s[11] <= 0 });
+  q.sneaking = s[15] === 1 && (!riding || p.own.mount === 'panther') && !q.down && s[3] !== 4;
+  if (s.length > STATE + 1) s[15] = q.sneaking ? 1 : 0;
   q.sheltered = Math.hypot(q.x - PLACES.town.x, q.z - PLACES.town.z) < SHELTER;
   const wears = (curse) => p.build.blade.curse === curse || p.build.gun.curse === curse;
   q.beacon = wears('beacon') && nightness((clock / DAY_LENGTH) % 1) > 0.5;
@@ -159,12 +164,13 @@ function plainHit(h) {
 
 // ---------- the wire ----------
 
-// A player's state: x, z, facing, stance, horse x, horse z, horse facing, horse speed, riding, vx, vz, hp, scar, hand, optional horse jump time remaining
+// A player's state: x, z, facing, stance, horse x, horse z, horse facing, horse speed, riding, vx, vz, hp, scar, hand, optional horse jump time remaining and stealth flag
 const STATE = 14;
 
 function leave(p) {
   if (!players.has(p.id)) return;
   if (p.fallen) mercy.end(p); // walking out does not save anybody
+  duels.leave(p);
   loot.leave(p);
   teams.leave(p);
   players.delete(p.id);
@@ -226,7 +232,7 @@ wss.on('connection', (ws, req) => {
       p.waking = true; // the first word about where he stands is believed: he may be back after a lost connection
       players.set(p.id, p);
       place(p);
-      send(ws, { t: 'hello', id: p.id, debug, sandbox, clock, s: p.s, name: p.name, body: p.body, build: p.build, players: [...players.values()].map(card) });
+      send(ws, { t: 'hello', id: p.id, debug, sandbox, stealth: true, duels: true, clock, s: p.s, name: p.name, body: p.body, build: p.build, players: [...players.values()].map(card) });
       broadcast({ t: 'enter', ...card(p) }, p);
       loot.greet(p);
       growth.tell(p);
@@ -236,7 +242,7 @@ wss.on('connection', (ws, req) => {
     }
     if (!p || !players.has(p.id) || closing) return;
 
-    if (m.t === 's' && Array.isArray(m.s) && (m.s.length === STATE || m.s.length === STATE + 1) && m.s.every(Number.isFinite)) {
+    if (m.t === 's' && Array.isArray(m.s) && (m.s.length === STATE || m.s.length === STATE + 1 || m.s.length === STATE + 2) && m.s.every(Number.isFinite)) {
       const now = Date.now(), dt = Math.min(1, (now - p.at) / 1000);
       p.at = now;
       // Players own their movement so that dodging never waits for the network.
@@ -246,12 +252,20 @@ wss.on('connection', (ws, req) => {
       if (step > p.slack && !p.waking) return send(ws, { t: 'back', s: p.s });
       // Spawn and reconnect establish a new origin, not a distance travelled this tick.
       p.slack = p.waking ? 6 : p.slack - step;
+      // Budget for quiet movement, allowing a short lunge and packets arriving in bursts.
+      p.quiet = Math.min(1.35, (p.quiet ?? 1.35) + (SNEAK_SPEED + .25) * dt);
+      if (m.s[15] === 1) {
+        if (!p.waking) p.quiet -= step;
+        if (p.quiet < 0) { m.s[15] = 0; p.quiet = 0; }
+      }
       p.waking = false;
       p.s = m.s;
       for (const i of [0, 1, 4, 5]) p.s[i] = clamp(p.s[i], -EDGE, EDGE);
       place(p);
     } else if (m.t === 'team') {
       teams.act(p, m);
+    } else if (m.t === 'duel') {
+      duels.hear(p, m);
     } else if (m.t === 'chat') {
       if (m.channel !== 'local' && m.channel !== 'global') return;
       if (typeof m.text !== 'string' || m.text.length > CHAT_LIMIT) return;
@@ -277,7 +291,14 @@ wss.on('connection', (ws, req) => {
       // What others should see and hear: swings, shots, rolls, whistles.
       if (m.d.some((v) => typeof v === 'string' ? v.length > 24 : typeof v === 'object' && v !== null)) return;
       broadcast({ t: 'do', id: p.id, d: m.d, n: Date.now() }, p);
-      if (m.d[0] === 'shot') realm.noise(realm.players.get(p.id), 27);
+      const actor = realm.players.get(p.id);
+      if (m.d[0] === 'shot') realm.noise(actor, 27);
+      if (m.d[0] === 'whistle') realm.noise(actor, 19);
+      if (m.d[0] === 'roll') {
+        realm.noise(actor, 7);
+        const now = Date.now();
+        if (!(now < p.nextEvade)) { p.evadeUntil = now + 250; p.nextEvade = now + 720; }
+      }
     } else if (m.t === 'wake') {
       p.waking = true; // the dead get up somewhere else
       p.buried = false;
@@ -326,16 +347,19 @@ setInterval(() => {
   if (!players.size) return;
   teams.tick(Date.now());
   mercy.tick(Date.now());
-  realm.step(dt);
+  realm.step(dt, nightness(clock / DAY_LENGTH));
   wild.step(dt, clock);
   const base = { t: 'w', n: Date.now(), c: round(clock), p: [...players.values()].map((p) => [p.id, ...p.s.map(round)]) };
   const foes = [...realm.foes.values()], told = news, boss = wild.boss?.act !== ACT.dead ? wild.boss : null, b = boss?.mind.news();
   news = [];
   for (const p of players.values()) {
     market.tick(p, base.n);
+    duels.tick(p, base.n);
     const [x, z] = p.s, near = (o) => Math.hypot(o.x - x, o.z - z) < SIGHT;
     const f = foes.filter(near).map(foeRow), e = told.filter((m) => (m.t === 'bullet' ? near(m) : realm.foes.has(m.f) && near(realm.foes.get(m.f))));
-    send(p.ws, { ...base, f, ...(e.length ? { e } : {}), ...(boss && near(boss) ? { b } : {}) });
+    const actor = realm.players.get(p.id);
+    const awareness = actor.sneaking ? { alert: Math.floor(actor.alert * 100), searching: actor.searching } : {};
+    send(p.ws, { ...base, ...awareness, f, ...(e.length ? { e } : {}), ...(boss && near(boss) ? { b } : {}) });
   }
 }, TICK);
 

@@ -14,7 +14,7 @@ const MOVE_KEYS = {
   KeyA: [-1, 0], ArrowLeft: [-1, 0],
   KeyD: [1, 0], ArrowRight: [1, 0],
 };
-const ACTION_KEYS = { KeyG: 'toss', KeyV: 'switchMount', Space: 'roll', KeyQ: 'swap', KeyE: 'skill1', KeyR: 'skill2', KeyF: 'use', KeyH: 'whistle', Digit1: 'heal', KeyI: 'bag' };
+const ACTION_KEYS = { KeyC: 'sneak', KeyG: 'toss', KeyV: 'switchMount', Space: 'roll', KeyQ: 'swap', KeyE: 'skill1', KeyR: 'skill2', KeyF: 'use', KeyH: 'whistle', Digit1: 'heal', KeyI: 'bag' };
 // Keys pressed on these belong to the page, not to the game.
 const FIELDS = 'input, textarea, select, button, [contenteditable]';
 const TEXT_FIELDS = 'input, textarea, [contenteditable]';
@@ -28,9 +28,10 @@ const GLYPHS = {
   skill1: icon('<path d="M12 5v14M9 5h6M9 19h6"/>'),
   skill2: icon('<path d="M9 5v14M15 5v14M6 5h12M6 19h12"/>'),
   heal: icon('<path d="M4.500 15.500 15.500 4.500a2.800 2.800 0 0 1 4 4L8.500 19.500a2.800 2.800 0 0 1-4-4zM9 11l4 4M11 9l4 4M11.500 12.500h.01"/>'),
+  sneak: icon('<path d="M2 12Q12 0 22 12Q12 24 2 12Z"/><circle cx="12" cy="12" r="3"/>'),
   whistle: icon('<path d="M3 9h11a5.500 5.500 0 1 1-5.300 7L3 13zM14 14.500h.01M15 3v3M19.500 4.500 18 7"/>'),
 };
-const LABELS = { attack: 'Удар', roll: 'Уклонение', swap: 'Сменить оружие', skill1: 'Первый приём', skill2: 'Второй приём', heal: 'Перевязать', whistle: 'Свистнуть', use: '' };
+const LABELS = { sneak: 'Красться', attack: 'Удар', roll: 'Уклонение', swap: 'Сменить оружие', skill1: 'Первый приём', skill2: 'Второй приём', heal: 'Перевязать', whistle: 'Свистнуть', use: '' };
 const COMBAT = ['attack', 'swap', 'skill1', 'skill2', 'heal'];
 
 export function createInput(canvas) {
@@ -41,7 +42,7 @@ export function createInput(canvas) {
   const pressed = new Map(); // action -> time of the latest unread press
   const fingers = new Map(); // pointerId -> { act, el, x, y }
   let stick = null; // { id, bx, by, x, z }
-  let mouseHeld = false;
+  let mouseHeld = false, ctrlTap = false;
   let dodgeSince = 0;
 
   const layer = document.createElement('div');
@@ -104,6 +105,7 @@ export function createInput(canvas) {
   }
 
   function releaseAll() {
+    ctrlTap = false;
     keys.clear();
     pressed.clear();
     for (const { el } of fingers.values()) el?.classList.remove('down');
@@ -112,7 +114,7 @@ export function createInput(canvas) {
     stickEl.hidden = true;
     mouseHeld = false;
     dodgeSince = 0;
-    attack.held = attack.dragging = false;
+    aim.right = attack.held = attack.dragging = false;
     attack.dx = attack.dy = 0;
     updateMove();
   }
@@ -157,6 +159,14 @@ export function createInput(canvas) {
   }
 
   function mouse(e) {
+    if (!(e.buttons & 2)) aim.right = false;
+    else if (e.button === 2 && e.target === canvas) {
+      aim.right = true;
+      aim.x = e.clientX;
+      aim.y = e.clientY;
+      aim.moved = performance.now();
+      press('sights');
+    }
     const down = (e.buttons & 1) === 1;
     // A left press while another button is held arrives as pointermove, not pointerdown.
     if (down && !mouseHeld && e.button === 0 && e.target === canvas) {
@@ -221,6 +231,8 @@ export function createInput(canvas) {
   const onPointerUp = (e) => (e.pointerType === 'mouse' ? mouse(e) : lift(e.pointerId));
 
   function onKeyDown(e) {
+    // Toggle only on a solitary Ctrl tap. Keep browser shortcuts and chat editing intact.
+    if (!e.repeat) ctrlTap = e.key === 'Control' && !e.altKey && !e.metaKey && !e.target.closest?.(FIELDS);
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.(FIELDS)) return;
     const dir = MOVE_KEYS[e.code];
     const action = ACTION_KEYS[e.code];
@@ -233,6 +245,10 @@ export function createInput(canvas) {
   }
 
   function onKeyUp(e) {
+    if (e.key === 'Control' && ctrlTap) {
+      ctrlTap = false;
+      if (!e.target.closest?.(FIELDS)) press('sneak');
+    }
     // macOS swallows keyup for keys held together with Command.
     if (e.key === 'Meta') return releaseAll();
     if (keys.delete(e.code)) updateMove();
@@ -273,7 +289,7 @@ export function createInput(canvas) {
       const at = pressed.get(name);
       pressed.delete(name);
       // Actions polled every frame should survive a slow frame.
-      if (name === 'whistle' || name === 'toss' || name === 'bag' || name === 'roll' || name === 'use') return at !== undefined;
+      if (name === 'whistle' || name === 'toss' || name === 'bag' || name === 'sneak' || name === 'sights' || name === 'roll' || name === 'use') return at !== undefined;
       const windowMs = name === 'switchMount' ? 450 : BUFFER_MS;
       return at !== undefined && performance.now() - at <= windowMs;
     },
@@ -283,6 +299,12 @@ export function createInput(canvas) {
       el.classList.toggle('jump', active);
       el.innerHTML = active ? GLYPHS.jump : GLYPHS.roll;
       el.setAttribute('aria-label', active ? 'Прыжок в седле' : LABELS.roll);
+    },
+    setSneak(active, enabled) {
+      const button = buttons.sneak;
+      if (button.hidden === enabled) button.hidden = !enabled;
+      const pressed = String(active);
+      if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
     },
     setUse(label) {
       const el = buttons.use;

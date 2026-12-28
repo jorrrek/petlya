@@ -109,11 +109,8 @@
 .dev-tools small { color: var(--bone); }
 .dev-tools button { text-align: left; }
 .dev-tools .reset { color: #edaaa0; }
-.dev-events { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-.dev-events button { text-align: center; }
 .dev-tools strong, .dev-tools small { grid-column: 1 / -1; }
 .dev-tools small { font-size: 15px; }
-.dev-tools small:nth-of-type(2) { border-top: 1px solid var(--iron); padding-top: 6px; }
 @media (any-pointer: coarse) {
   .market .purse { right: calc(var(--right) + 60px); transform-origin: top right; scale: .72; }
   .market .change-mount, .market .grab { top: calc(var(--top) + 62px); right: calc(var(--right) + 148px); }
@@ -133,3 +130,4 @@
   .dev-tools small { align-self: center; }
   .den-sign { gap: 4px; padding: 5px 16px; }
 }
+.dev-tools .dev-birds { grid-column: 1 / -1; text-align: center; }

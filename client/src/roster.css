@@ -31,3 +31,31 @@
 .team-invite.incoming button:first-of-type, .team-invite button:hover { color: #ffdb96; border-color: #bf9157; }
 .touch .team-invite { top: calc(var(--top) + 196px); }
 .touch .has-party .team-invite { top: auto; bottom: calc(var(--bottom) + 8px); left: 30%; }
+
+.duel {
+  position: absolute;
+  left: 50%;
+  top: var(--top);
+  transform: translateX(-50%);
+  background: #100e0bea;
+  border: 1px solid #816441;
+  padding: 8px 14px;
+  pointer-events: auto;
+  z-index: 9;
+  width: min(330px, 58vw);
+  text-align: center;
+  font: 16px var(--narrow);
+}
+.duel strong { display: block; overflow-wrap: anywhere; }
+.duel button { background: #241a12; border: 1px solid #866d4e; padding: 4px 14px; cursor: pointer; margin: 4px; }
+.duel button:first-of-type { color: #efc579; }
+.duel meter { width: 46%; margin: 0 2%; }
+
+.duel:not([hidden]) ~ .team-invite { display: none; }
+#ui:has(.duel:not([hidden])) .stealth-meter { top: calc(var(--top) + 99px); }
+@media (max-width: 640px) {
+  .roster .rows > div { gap: 5px; padding: 3px; flex-wrap: wrap; }
+  .roster .rows .act { padding-inline: 8px; }
+  .roster .nick { min-width: 70px; }
+  .duel { width: min(280px, 52vw); font-size: 14px; }
+}

@@ -161,7 +161,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
       const who = folk.near(me);
       if (who && who !== 'smith') return { label: who === 'trader' ? 'Лавка' : 'Торговец', run: () => { audio.cloth({ near: 1 }); send('wares', { who }); } };
       if (near(SMITH, SMITH.r)) return { label: 'Кузнец', run: () => { shop = 'smith'; bag.open(view()); } };
-      if (market.canBuy(me)) return { pay: true, label: 'Держи · купить енота', run() {} };
+      if (market.canBuy(me)) return { pay: true, label: 'Держи · ' + market.stall.name, run() {} };
       if (asked && performance.now() > asked.until) asked = null;
       for (const o of crowd.all.values()) {
         const p = o.hero.group.position;

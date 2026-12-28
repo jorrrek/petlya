@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.94 });
 const soot = 0x262529, fur = 0x958f87, cream = 0xe9dbc1, dark = 0x514b49, leather = 0x76412a;
 const shapes = new Map();
-function piece(parent, key, x, y, z, draw) {
+export function piece(parent, key, x, y, z, draw) {
   if (!shapes.has(key)) {
     const parts = [];
     draw((color, x, y, z, w, h, d, tilt = 0, roll = 0) => {

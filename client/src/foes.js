@@ -152,7 +152,7 @@ export class Foes {
       if (act === ACT.rise) { body.rise?.(k.rises); fx.slam({ x: f.x, z: f.z, power: 0.35 }); }
       if (act === ACT.dead && !f.fallen) {
         f.fallen = true;
-        body.fall();
+        body.fall(ground);
         audio.foe(kind, 'die', { ...near, variant: f.seed });
       }
     }
@@ -160,7 +160,10 @@ export class Foes {
     if (act === ACT.dead) {
       const was = f.sunk;
       f.sunk += dt;
-      if (was < 0.9 && f.sunk >= 0.9 && kind !== 'dead') fx.pool({ x: f.x, z: f.z, size: kind === 'coyote' ? 0.6 : kind === 'brute' ? 1.6 : 1 });
+      if (was < .9 && f.sunk >= .9 && kind !== 'dead') {
+        const at = body.bones?.pelvis?.getWorldPosition(TMP) ?? f;
+        fx.pool({ x: at.x, z: at.z, size: kind === 'coyote' ? .6 : kind === 'brute' ? 1.6 : 1 });
+      }
     }
     // Heavy feet are heard before they are seen.
     if (kind === 'brute' && act !== ACT.dead && (f.stepped += f.speed * dt) > 2.1) { f.stepped = 0; audio.heavyStep(near); this.world.shake(f.x, f.z, 0.07); }

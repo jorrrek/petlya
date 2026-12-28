@@ -1,8 +1,9 @@
 // The living part of the world: what enemies think, how they move, and what a blow does to them.
 // Runs on the server and inside the bot tests. Players report their own dodges and hits; everything else is decided here.
-import { MARK, hitPower, reactionOf } from './arsenal.js';
+import { BLADES, MARK, hitPower, reactionOf } from './arsenal.js';
 import { ACT, ELITE, FOES } from './foes.js';
 import { HangmanMind } from './hangman.js';
+import { AMBUSH, SEARCH_TIME, canAmbush, notices } from './stealth.js';
 import { wrap } from './move.js';
 import { Guide, clearWay } from './nav.js';
 import { clamp, collide, ray } from './world.js';
@@ -21,6 +22,7 @@ export class Realm {
     this.rand = rand;
     this.say = say;
     this.now = 0;
+    this.night = 0;
     this.foes = new Map();
     this.players = new Map(); // id -> { id, x, z, vx, vz, build, perks, down, charging, beacon }
     this.landing = new Map(); // player id -> moments when blows are due
@@ -39,6 +41,7 @@ export class Realm {
       home: { x: p.x, z: p.z }, pack, target: null, lost: 0, guide: new Guide(k.r > 0.6 ? 0.9 : 0.45),
       pause: this.between(...k.pause), side: this.rand() < 0.5 ? 1 : -1, turnIn: 1, ring: this.between(...k.orbit), still: 0,
       want: null, striking: false, last: -1, heavies: 0, away: 0, fear: 0, grit: 0, flinches: 0, behind: 0, blind: 0,
+      suspicion: new Map(), lastSeen: null,
       mark: null, weak: 0, bleed: 0, delay: 0, elite,
     };
     if (elite) { f.hp = f.max = k.hp * ELITE.hp; f.poise = f.full = k.poise * ELITE.poise; }
@@ -54,10 +57,20 @@ export class Realm {
     f.pack.members = f.pack.members.filter((o) => o !== f);
   }
 
-  step(dt) {
+  step(dt, night = 0) {
     this.now += dt;
+    this.night = night;
+    for (const p of this.players.values()) { p.alert = 0; p.searching = false; }
     for (const [id, list] of this.landing) this.landing.set(id, list.filter((t) => t > this.now - SPACING));
-    for (const f of this.foes.values()) this.live(f, dt);
+    for (const f of this.foes.values()) {
+      this.live(f, dt);
+      const p = this.players.get(f.target);
+      if (!p?.sneaking || f.act === ACT.dead || f.hidden || (f.mind && !f.mind.ready)) continue;
+      if (f.lost > 0) {
+        p.searching = true;
+        p.alert = Math.max(p.alert, 1 - f.lost / SEARCH_TIME);
+      } else p.alert = 1;
+    }
   }
 
   // ---------- one enemy, one step ----------
@@ -106,23 +119,46 @@ export class Realm {
 
   choosePrey(f, dt) {
     const { k } = f;
+    if (f.goHome && f.target === null) {
+      if (dist(f, f.home) >= 6) return null;
+      f.goHome = false;
+      f.hp = f.max;
+    }
     let best = null, least = Infinity;
+    for (const id of f.suspicion.keys()) {
+      const p = this.players.get(id);
+      if (!p?.sneaking || p.down || p.sheltered) f.suspicion.delete(id);
+    }
     for (const p of this.players.values()) {
       if (p.down || p.sheltered) continue;
-      const d = dist(f, p) - (p.id === f.target ? 4 : 0) - (p.id === f.anger ? 5 : 0);
+      const distance = dist(f, p);
+      if (p.sneaking && !f.hidden && !(p.revealed > this.now && f.target === p.id)) {
+        if (distance > k.sight * 1.5 && !f.suspicion.has(p.id)) continue;
+        if (!notices(f, p, distance, dt, this.night)) continue;
+      }
+      const d = distance - (p.id === f.target ? 4 : 0) - (p.id === f.anger ? 5 : 0);
       if (d < least) { least = d; best = p; }
     }
     // One can come up from behind, on foot and quietly.
-    const hidden = best && f.target === null && Math.abs(wrap(Math.atan2(best.x - f.x, best.z - f.z) - f.face)) > 1.9;
+    const hidden = best && !best.sneaking && f.target === null && Math.abs(wrap(Math.atan2(best.x - f.x, best.z - f.z) - f.face)) > 1.9;
     // Some weapons glow in the dark, and everything comes to look.
     const sight = k.sight * (best?.beacon ? 2 : 1) * (f.target !== null ? 1.5 : hidden ? (Math.hypot(best.vx, best.vz) > 6 ? 0.8 : 0.35) : 1), far = !best || dist(f, best) > sight || dist(f, f.home) > LEASH;
     if (f.target !== null) {
+      const previous = this.players.get(f.target);
+      const searching = !best && previous?.sneaking && !previous.down && !previous.sheltered;
       f.lost = far ? f.lost + dt : 0;
-      if (!best || f.lost > 2.5) { f.target = null; f.striking = false; f.goHome = true; return null; }
+      if (searching && f.lost <= SEARCH_TIME) return null;
+      if (!best || f.lost > SEARCH_TIME) {
+        f.target = f.lastSeen = null;
+        f.lost = 0;
+        f.striking = false;
+        f.goHome = true;
+        return null;
+      }
       f.target = best.id;
+      if (!far) f.lastSeen = { x: best.x, z: best.z };
       return best;
     }
-    if (f.goHome) { if (dist(f, f.home) < 6) { f.goHome = false; f.hp = f.max; } else return null; }
     if (far || f.act === ACT.rise && f.hidden && dist(f, best) > 9) return f.hidden ? best : null;
     this.rouse(f, best);
     return best;
@@ -134,6 +170,8 @@ export class Realm {
     f.pack.members.forEach((o, i) => {
       if (o.target !== null || o.act === ACT.dead) return;
       o.target = best.id;
+      o.lastSeen = { x: best.x, z: best.z };
+      o.suspicion.delete(best.id);
       if (!o.scaled) { o.scaled = true; const more = 1 + 0.55 * Math.max(0, near - 1); o.max *= more; o.hp *= more; }
       if (o.act === ACT.none) { this.begin(o, ACT.wake); o.t = -0.12 * i; }
       o.pause = this.between(0.3, 1.1) + i * 0.25;
@@ -177,6 +215,13 @@ export class Realm {
   }
 
   roam(f, dt) {
+    if (f.lost > 0 && f.lastSeen) {
+      // Investigate the last known position without following a hidden player's live coordinates.
+      const spot = f.lastSeen;
+      if (dist(f, spot) > 1) this.face(f, this.headFor(f, spot.x, spot.z, f.k.walk, dt), f.k.turn, dt);
+      else { this.move(f, 0, 0, dt); f.face = wrap(f.face + dt * 1.6); }
+      return;
+    }
     if (f.goHome) {
       const p = this.headFor(f, f.home.x, f.home.z, f.k.run * 0.8, dt);
       this.face(f, p, f.k.turn, dt);
@@ -378,19 +423,27 @@ export class Realm {
   hit(player, id, hit, dx, dz, part = null) {
     const f = this.foes.get(id);
     if (!f || f.act === ACT.dead || f.hidden) return false;
-    const power = hitPower(player.build, hit);
+    const ambush = hit.by === 'blade' && !hit.skill && !hit.ride && !(player.revealed > this.now)
+      && canAmbush(f, player, BLADES[player.build.blade.type].reach);
+    const power = hitPower(player.build, ambush ? { ...hit, back: true } : hit);
     if (!power) return false;
     this.how = { h: hit.by, v: hit.by === 'blade' && hit.charge != null };
     this.part = part;
     power.dmg *= 1 + 0.8 * clamp(hit.ride ?? 0, 0, 1);
     if (player.perks?.includes('breaker')) power.poise *= 1.33;
     (f.hurtBy ??= new Set()).add(player.id);
+    if (ambush) { power.dmg *= AMBUSH; power.ambush = AMBUSH; }
     this.wound(f, power, dx, dz, player);
+    if (player.sneaking && hit.by === 'blade') {
+      player.revealed = this.now + 1.5;
+      this.noise(player, 6);
+    }
     return true;
   }
 
-  wound(f, { dmg, poise, el, heavy, sharp = false, marks = 1, pin = 0, fling = 0 }, dx, dz, by) {
+  wound(f, { dmg, poise, ambush, el, heavy, sharp = false, marks = 1, pin = 0, fling = 0 }, dx, dz, by) {
     const { k } = f, news = { t: 'hurt', f: f.id, by: by?.id ?? 0, dx, dz, heavy: !!heavy };
+    if (ambush) news.ambush = ambush;
     if (f.act === ACT.stagger) dmg *= 1.35;
     if (this.now < f.weak) dmg *= 1.25;
     // A careful or a hot shot at a raised weapon: that is what a gun is for.
@@ -426,7 +479,11 @@ export class Realm {
     if (f.mind) { dmg = f.mind.wound(this.part, dmg, poise, by); news.part = this.part; }
     f.hp -= dmg;
     f.calm = 0;
-    if (by) { f.anger = by.id; if (f.target === null) { f.target = by.id; f.goHome = false; } }
+    if (by) {
+      f.anger = by.id;
+      if (f.target === null) { f.target = by.id; f.goHome = false; }
+      if (f.target === by.id) { f.lost = 0; f.lastSeen = { x: by.x, z: by.z }; }
+    }
     news.hp = Math.max(0, f.hp / f.max);
     if (f.hp <= 0) { this.say(news); return this.die(f, dx, dz, by); }
 

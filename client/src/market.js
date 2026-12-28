@@ -1,16 +1,21 @@
 import * as THREE from 'three';
-import { DEN, GRAB_RADIUS, PAY_MS, PRICE_RACCOON, PURSE } from '../../shared/market.js';
+import { panther } from './panther.js';
+import { STALLS, GRAB_RADIUS, PAY_MS, PURSE, nearestStall } from '../../shared/market.js';
 import { raccoon } from './raccoon.js';
 import './market.css';
 
 export function createMarket({ root, scene, height, ui, audio, net, send, input, eye, player, horse, ambient, access }) {
-  const den = raccoon(), pos = new THREE.Vector3(DEN.x, height(DEN.x, DEN.z), DEN.z);
-  den.group.position.copy(pos);
-  den.group.rotation.y = .64;
-  den.group.visible = false;
-  scene.add(den.group);
-  const marker = pos.clone();
-  marker.y += 2.15;
+  const stands = STALLS.map(stall => {
+    const pet = stall.kind === 'raccoon' ? raccoon() : panther();
+    pet.group.position.set(stall.x, height(stall.x, stall.z), stall.z);
+    pet.group.rotation.y = stall.kind === 'raccoon' ? .64 : -.68;
+    pet.group.visible = false;
+    scene.add(pet.group);
+    const marker = pet.group.position.clone();
+    marker.y += 2.15;
+    return { stall, pet, marker };
+  });
+  let stall = STALLS[0];
   const wave = new THREE.Mesh(new THREE.RingGeometry(.976, 1, 64),
     new THREE.MeshBasicMaterial({ color: 0xffcb71, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
   wave.rotation.x = -Math.PI / 2;
@@ -44,7 +49,7 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
     </button>
     <div class="den-sign">
       <strong>Полоскун · ездовой енот</strong>
-      <div class="den-price">${'<i></i>'.repeat(PRICE_RACCOON)}</div>
+      <div class="den-price">${'<i></i>'.repeat(stall.price)}</div>
       <span></span>
     </div>
     <button class="change-mount"></button>
@@ -53,6 +58,10 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
   const find = (selector) => hud.querySelector(selector);
   const purse = find('.purse'), label = find('.purse-count'), sign = find('.den-sign');
   const change = find('.change-mount'), grab = find('.grab'), dots = find('.den-price');
+  const otherSign = sign.cloneNode(true);
+  otherSign.hidden = true;
+  otherSign.querySelector('.den-price').remove();
+  hud.append(otherSign);
   const held = find('.purse-leather'), hint = sign.querySelector('span');
   // Stagger the four rows so that the purse fills from the bottom up.
   const positions = [[22,36,50,64], [16,29,42,55,68], [15,27,39,51,63,75], [20,33,46,59,72]];
@@ -72,8 +81,8 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
     purse.classList.toggle('has-gold', n > 0);
     purse.setAttribute('aria-label', `Монеты: ${n} из ${PURSE}. Бросить монету`);
     for (let i = 0; i < PURSE; i++) held.children[i].classList.toggle('filled', i < n);
-    for (let i = 0; i < PRICE_RACCOON; i++) dots.children[i].classList.toggle('filled', i < paid);
-    hint.textContent = own.coins < PRICE_RACCOON ? 'Не хватает монет: ' + (PRICE_RACCOON - own.coins) :
+    for (let i = 0; i < stall.price; i++) dots.children[i].classList.toggle('filled', i < paid);
+    hint.textContent = own.coins < stall.price ? 'Не хватает монет: ' + (stall.price - own.coins) :
       input.touch ? 'Удерживай кнопку покупки' : 'Удерживай F · купить';
   }
 
@@ -92,7 +101,7 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
   }
 
   function payment(n) {
-    if (n > paid && n <= PRICE_RACCOON && own.coins >= n) {
+    if (n > paid && n <= stall.price && own.coins >= n) {
       fly(held.children[own.coins - n], dots.children[n - 1]);
       audio.coin({ near: 1 });
     }
@@ -106,7 +115,7 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
       paying = false;
       return;
     }
-    if (!own || own.raccoon || !net.online || own.coins < PRICE_RACCOON) return;
+    if (!own || own[stall.kind] || !net.online || own.coins < stall.price) return;
     const now = performance.now();
     if (!paying || now >= next) {
       send('pay');
@@ -129,14 +138,15 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
 
   return {
     access: setAccess, hold, paid: payment, grab: useGrab,
-    canBuy: (me) => own?.mount && !own.raccoon && Math.hypot(DEN.x - me.x, DEN.z - me.z) <= DEN.reach,
+    get stall() { return stall; },
+    canBuy: (me) => own?.mount && !own[stall.kind] && Math.hypot(stall.x - me.x, stall.z - me.z) <= stall.reach,
     sync(m, old) {
-      if (old && !old.raccoon && m.raccoon) {
-        payment(PRICE_RACCOON);
+      if (old && !old[stall.kind] && m[stall.kind]) {
+        payment(stall.price);
         paying = false;
       }
       if (old && old.mount !== m.mount) {
-        player().meetMount(DEN, !old.raccoon && m.raccoon);
+        player().meetMount(stall, !old[stall.kind] && m[stall.kind]);
       }
       if (old && m.coins > old.coins) purse.animate([{ transform: 'scale(1.13)' }, { transform: 'scale(1)' }], 240);
       if (old && m.grabWait > 0 && ready < performance.now()) {
@@ -153,22 +163,43 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
     update(dt) {
       if (!own?.mount) return;
       const { me, riding, fighter } = player();
-      const distance = Math.hypot(DEN.x - me.x, DEN.z - me.z);
-      den.group.visible = !own.raccoon && distance < 52;
-      if (den.group.visible) den.animate(dt, 0);
-      const screen = eye.screen(marker);
-      sign.hidden = !den.group.visible || !screen.seen || distance > 12 || riding;
+      const nearest = nearestStall(me.x, me.z);
+      if (nearest !== stall) {
+        hold(false);
+        stall = nearest;
+        sign.querySelector('strong').textContent = stall.name;
+        dots.innerHTML = '<i></i>'.repeat(stall.price);
+        display();
+      }
+      for (const stand of stands) {
+        const { pet, stall: at } = stand;
+        pet.group.visible = !own[at.kind] && Math.hypot(at.x - me.x, at.z - me.z) < 52;
+        if (pet.group.visible) pet.animate(dt, 0);
+        if (at !== stall) {
+          const labelAt = eye.screen(stand.marker);
+          otherSign.hidden = !pet.group.visible || !labelAt.seen || riding || Math.hypot(at.x - me.x, at.z - me.z) > 10;
+          if (!otherSign.hidden) {
+            otherSign.style.left = labelAt.x + 'px';
+            otherSign.style.top = labelAt.y + 'px';
+            const name = otherSign.querySelector('strong'), title = at.name + ' · ' + at.price + ' мон.';
+            if (name.textContent !== title) name.textContent = title;
+          }
+        }
+      }
+      const distance = Math.hypot(stall.x - me.x, stall.z - me.z);
+      const screen = eye.screen(stands.find(o => o.stall === stall).marker);
+      sign.hidden = own[stall.kind] || !screen.seen || distance > 12 || riding;
       if (!sign.hidden) {
         sign.style.left = screen.x + 'px';
         sign.style.top = screen.y + 'px';
-        hint.hidden = distance > DEN.reach;
+        hint.hidden = distance > stall.reach;
       }
-      const near = distance <= DEN.reach && !riding && fighter.hp > 0;
+      const near = distance <= stall.reach && !riding && fighter.hp > 0;
       if (!near || !input.useHeld || !net.online) hold(false);
       if (input.take('toss')) send('toss');
-      change.hidden = !own.raccoon || !near;
+      change.hidden = !own[stall.kind] || !near;
       if (!change.hidden) {
-        const text = (input.touch ? '' : 'V · ') + (own.mount === 'horse' ? 'Позвать енота' : 'Вернуть коня');
+        const text = (input.touch ? '' : 'V · ') + (own.mount === stall.kind ? 'Вернуть коня' : stall.call);
         if (change.textContent !== text) change.textContent = text;
         if (input.take('switchMount')) send('switchMount');
       }
@@ -219,20 +250,14 @@ function developerTools(hud, button, send, player, ui, ambient) {
       send('debug', { action });
     });
   }
-  const heading = document.createElement('small');
-  heading.textContent = 'События · только на твоём экране';
-  const events = document.createElement('div');
-  events.className = 'dev-events';
-  panel.append(heading, events);
-  for (const [kind, label] of Object.entries({ crows: 'Вороны', gust: 'Вихрь', lights: 'Огоньки' })) {
-    const node = document.createElement('button');
-    node.textContent = label;
-    events.append(node);
-    button(node, () => {
-      panel.hidden = true;
-      ambient.start(kind, player().me);
-    });
-  }
+  const birds = document.createElement('button');
+  birds.className = 'dev-birds';
+  birds.textContent = 'Стая ворон · только на твоём экране';
+  panel.append(birds);
+  button(birds, () => {
+    panel.hidden = true;
+    ambient.start(player().me);
+  });
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') panel.hidden = true;
     if (e.code === 'F8' && !toggle.hidden && !e.repeat && !e.target.closest?.('input,textarea')) {

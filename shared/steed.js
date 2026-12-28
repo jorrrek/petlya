@@ -1,5 +1,6 @@
 // The horse as somebody, not something. The rider commands, the horse carries it out in its own way:
 // it keeps its gait when the reins are loose, picks its own way round trunks and walls, jumps what is low, tires, and is afraid.
+import { SNEAK_SPEED } from './stealth.js';
 import { HORSE, drive, jumpMount } from './move.js';
 import { clearWay } from './nav.js';
 import { clamp, collide, roadDistance } from './world.js';
@@ -127,6 +128,7 @@ export function rideSteed(h, m, cmd, sense, dt, say = () => {}) {
     if (m.blocked < Infinity) goal = Math.min(goal, Math.max(1.2, m.blocked * 2.1));
     way += m.veer;
   }
+  if (cmd.sneaking) goal = asked ? Math.min(goal, SNEAK_SPEED) : 0;
   drive(h, way, goal, m.gait === SPUR ? 1.35 : 1, dt, true);
 }
 

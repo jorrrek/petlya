@@ -77,7 +77,7 @@ export class Loot {
 
   /** old: what the save file remembers. */
   arrive(p, old) {
-    p.own = sound({ ...rusty(), bag: [], goods: none(), coins: 0, mount: 'horse', raccoon: false, grabReady: 0, streak: 0, opened: {}, dry: 8, kills: 0, xp: 0, perks: [], ...(old.own ?? {}) });
+    p.own = sound({ ...rusty(), bag: [], goods: none(), coins: 0, mount: 'horse', raccoon: false, panther: false, grabReady: 0, streak: 0, opened: {}, dry: 8, kills: 0, xp: 0, perks: [], ...(old.own ?? {}) });
     p.build = { blade: p.own.blade, gun: p.own.gun };
   }
   greet(p) {
@@ -91,8 +91,8 @@ export class Loot {
   tell(p, note = null) {
     const { blade, gun, bag, goods } = p.own, d = p.deal;
     const trade = d && { name: d.with.name, mine: d.mine, mineOk: d.ok, theirs: d.with.deal.mine.map((id) => d.with.own.bag.find((i) => i.id === id)).filter(Boolean), theirsOk: d.with.deal.ok };
-    const { coins, raccoon, mount, grabReady } = p.own;
-    this.send(p, { t: 'bag', blade, gun, bag, goods, coins, raccoon, mount, paid: p.paid ?? 0, grabWait: Math.max(0, grabReady - Date.now()), trade: trade ?? null, price: PRICE, ...(note ? { note } : {}) });
+    const { coins, raccoon, panther, mount, grabReady } = p.own;
+    this.send(p, { t: 'bag', blade, gun, bag, goods, coins, raccoon, panther, mount, paid: p.paid ?? 0, grabWait: Math.max(0, grabReady - Date.now()), trade: trade ?? null, price: PRICE, ...(note ? { note } : {}) });
   }
 
   give(p, goods) {

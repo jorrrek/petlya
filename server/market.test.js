@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEN, GRAB_MS, GRAB_RADIUS, PAY_MS, PRICE_RACCOON, PURSE } from '../shared/market.js';
+import { DEN, PANTHER_DEN, GRAB_MS, GRAB_RADIUS, PAY_MS, PRICE_RACCOON, PURSE } from '../shared/market.js';
 import { Loot } from './loot.js';
 import { Market } from './market.js';
 
@@ -104,4 +104,26 @@ test('grab only collects nearby goods and coins while riding the raccoon, respec
   assert.equal(p.own.goods.bone, 0);
   act('grab', GRAB_MS);
   assert.equal(p.own.goods.bone, 1);
+});
+
+test('panther purchase is independent of the raccoon and survives rejoining', () => {
+  const { p, act, loot } = setup(15);
+  p.s[0] = PANTHER_DEN.x;
+  p.s[1] = PANTHER_DEN.z;
+  for (let i = 0; i < 11; i++) act('pay');
+  assert.equal(p.own.mount, 'horse');
+  act('pay');
+  assert.equal(p.own.coins, 3);
+  assert.equal(p.own.panther, true);
+  assert.equal(p.own.raccoon, false);
+  assert.equal(p.own.mount, 'panther');
+  const returning = {};
+  loot.arrive(returning, JSON.parse(JSON.stringify({ own: p.own })));
+  assert.equal(returning.own.mount, 'panther');
+  assert.equal(returning.own.panther, true);
+  act('switchMount');
+  assert.equal(p.own.mount, 'horse');
+  act('switchMount', 900);
+  assert.equal(p.own.mount, 'panther');
+  assert.equal(p.own.coins, 3);
 });
