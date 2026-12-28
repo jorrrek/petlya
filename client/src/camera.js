@@ -8,11 +8,11 @@ const PITCH = 47, NEAR = 15.5, FOV = 34;
 export function createCamera(renderer, height) {
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 190);
   const focus = new THREE.Vector3(), lead = new THREE.Vector2(), push = new THREE.Vector2(), pushV = new THREE.Vector2(), spot = new THREE.Vector3();
-  let ride = 0, fast = 0, big = 0, tremble = 0, punch = 0, time = 0;
+  let ride = 0, fast = 0, zoom = 0, big = 0, tremble = 0, punch = 0, time = 0;
 
   return {
     camera, focus,
-    jump(x, z) { focus.set(x, height(x, z) + 1, z); lead.set(0, 0); },
+    jump(x, z) { zoom = 0; focus.set(x, height(x, z) + 1, z); lead.set(0, 0); },
     /** A blow moves the eye along with it and lets it spring back. Metres. */
     kick(dx, dz, m) { pushV.x += dx * m * 26; pushV.y += dz * m * 26; },
     /** Heavy things shake the ground. */
@@ -59,7 +59,9 @@ export function createCamera(renderer, height) {
       const y = Math.max(focus.y + Math.sin(pitch) * dist, height(x, z) + 2.5) + jy;
       camera.position.set(x, y, z);
       camera.lookAt(focus.x + push.x + jx, focus.y + jy, focus.z + push.y);
-      const fov = (FOV + 6 * fast) * (1 - 0.05 * punch);
+      // Hold the framing between shots, even when the weapon starts to settle again.
+      zoom += ((look.sighting ? 1 : 0) - zoom) * ease(look.sighting ? 5 : 8);
+      const fov = (FOV + 6 * fast) * (1 - 0.05 * punch - 0.095 * zoom * (1 - 0.6 * big));
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
       camera.updateMatrixWorld();
     },

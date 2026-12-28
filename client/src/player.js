@@ -102,7 +102,7 @@ export function createPlayer(game) {
     free() { audio.steady(); },
     doom({ time }) { ui.say(`Отсрочка: убей за ${time} секунд`); audio.down(); eye.shake(0.6); },
     spared() { ui.say('Ещё нет'); audio.sharp(); eye.punch(1); },
-    steady() { audio.steady(); eye.punch(0.5); },
+    steady() { audio.steady(); if (!f.focus) eye.punch(0.5); },
     shot(e) {
       me.sneaking = false;
       const g = GUNS[e.type], from = hero.tip('gun', gear.gun.tip, A), size = { revolver: 1, pistols: 0.7, sawnoff: 2, musket: 2.6 }[e.type] * (e.aimed ? 1.3 : 1) * (e.hot ? 1.2 : 0.85), element = e.hot ? e.el ?? 'fire' : 'plain';
@@ -319,9 +319,10 @@ export function createPlayer(game) {
     const mounted = mode === 'riding';
     input.setJump(mounted);
     if (mounted && roll && !down && f.act !== 'hurt' && f.act !== 'hung') { if (jumpMount(steed)) me.sneaking = false; }
-    const thumbAim = input.touch && input.attack.held && input.attack.dragging && f.hand === 'gun';
+    // Retain the thumb direction for the release frame, when the aimed shot actually fires.
+    const thumbAim = input.touch && input.attack.dragging && (input.attack.held || f.act === 'aim' || f.act === 'raise');
     const blocked = game.map.isOpen || game.loot.bag.isOpen || game.loot.store.isOpen;
-    const precise = f.hand === 'gun' && (input.aim.right || thumbAim) && !blocked;
+    const precise = f.hand === 'gun' && !!aim && (input.aim.right || thumbAim) && !blocked;
     const secondary = input.take('secondary') && !blocked;
     const intent = {
       x, z, aim, precise, loose: input.touch, held: input.attack.held, attack: input.take('attack'),
@@ -499,11 +500,17 @@ export function createPlayer(game) {
     ui.fade(false);
   }
 
+  function sightOpen() {
+    return f.hand === 'gun' && (input.aim.right || (input.touch && input.attack.held && input.attack.dragging))
+      && !game.map.isOpen && !game.loot.bag.isOpen && !game.loot.store.isOpen && !helping
+      && f.hp > 0 && me.roll <= 0 && (!f.act || ['raise', 'aim', 'shot'].includes(f.act));
+  }
+
   return {
     me, steed, hero, fighter: f, danger,
     get mode() { return mode; },
     drawSight() {
-      sight(f, me, () => game.duel.targets([...foes.targets(), ...rivals()]), !game.map.isOpen && !game.loot.bag.isOpen && !game.loot.store.isOpen && f.hp > 0 && me.roll <= 0);
+      sight(f, me, () => game.duel.targets([...foes.targets(), ...rivals()]), sightOpen());
     },
     meetMount(den, bought) {
       if (mode !== 'foot' || f.hp <= 0 || Math.hypot(me.x - den.x, me.z - den.z) > HORSE.reach) return;
@@ -571,7 +578,10 @@ export function createPlayer(game) {
     },
     /** How far the eye leans towards what is aimed at. */
     look() {
-      if (f.act === 'aim' || (f.hand === 'gun' && f.ready > 0)) return { x: Math.sin(me.face) * 1.6, z: Math.cos(me.face) * 1.6 };
+      const sighting = sightOpen();
+      if (sighting || f.act === 'aim' || (f.hand === 'gun' && f.ready > 0)) {
+        return { x: Math.sin(me.face) * 1.6, z: Math.cos(me.face) * 1.6, sighting };
+      }
       return NOTHING;
     },
     color: () => ELEMENTS[f.build.blade.el ?? 'plain'],

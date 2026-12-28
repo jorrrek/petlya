@@ -10,16 +10,27 @@ export function createSight(eye, input) {
   view.hidden = true;
   document.getElementById('ui').append(view);
   const point = new Vector3();
+  let shade;
   return (f, me, targets, enabled) => {
     const thumb = input.touch && input.attack.held && input.attack.dragging;
-    const on = !!(enabled && (input.aim.right || thumb) && f.hand === 'gun');
-    if (view.hidden === on) view.hidden = !on;
-    if (!on) return;
-    if (view.width !== innerWidth || view.height !== innerHeight) {
+    if (view.hidden === enabled) view.hidden = !enabled;
+    if (!enabled) return;
+    if (!shade || view.width !== innerWidth || view.height !== innerHeight) {
       view.width = innerWidth;
       view.height = innerHeight;
+      shade = ctx.createRadialGradient(.5, .5, .22, .5, .5, .72);
+      shade.addColorStop(0, 'rgba(12,9,7,0)');
+      shade.addColorStop(1, 'rgba(12,9,7,.54)');
     }
     ctx.clearRect(0, 0, view.width, view.height);
+    const focus = f.focus;
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.scale(view.width, view.height);
+    ctx.globalAlpha = .35 + .65 * focus;
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.restore();
     eye.ground(input.aim.x, input.aim.y, point);
     const angle = thumb ? Math.atan2(input.attack.dx, input.attack.dy) : Math.atan2(point.x - me.x, point.z - me.z);
     const g = GUNS[f.build.gun.type];
@@ -63,13 +74,36 @@ export function createSight(eye, input) {
     ctx.arc(endpoint.x, endpoint.y, 3.5, 0, 2 * Math.PI);
     ctx.fill();
     const { x, y } = thumb ? project(angle, Math.min(3, end)) : input.aim;
+    // Keep the centre clear until the shot is ready. The outer arcs close like a sight.
+    const gap = 5 + 9 * (1 - focus) ** 2, radius = gap + 5;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(x, y, 9, 0, 2 * Math.PI);
-    for (const sign of [-1, 1]) {
-      ctx.moveTo(x + 5 * sign, y); ctx.lineTo(x + 15 * sign, y);
-      ctx.moveTo(x, y + 5 * sign); ctx.lineTo(x, y + 15 * sign);
+    for (let i = 0; i < 4; i++) {
+      ctx.moveTo(gap, 0);
+      ctx.lineTo(gap + 9, 0);
+      ctx.rotate(Math.PI / 2);
     }
     ctx.stroke();
+    ctx.globalAlpha = .32;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (ready && focus > 0) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff2cd';
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, -Math.PI / 2, -Math.PI / 2 + focus * Math.PI * 2);
+      ctx.stroke();
+      if (focus === 1) {
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#fff2cd';
+        ctx.fillRect(-2, -2, 4, 4);
+      }
+    }
+    ctx.restore();
     if (!ready) {
       ctx.font = 'bold 15px sans-serif';
       ctx.textAlign = 'center';

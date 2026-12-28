@@ -189,6 +189,11 @@ export function decide(h, foes, q, r, t, aims = foes) {
   if (f.hand === 'gun') {
     if (!canShoot(f)) {
       intent.swap = !f.act;
+    } else if (q.smart && calm && g.aim && d > 5 && d < g.range * 0.94 && !f.act && !f.draw) {
+      // Prepare one manual shot at range. Reacting to danger still takes priority.
+      intent.aim = to;
+      intent.precise = true;
+      intent.attack = f.focus === 1;
     } else if (d < g.range * 0.94) {
       intent.attack = !f.act;
       intent.held = !!g.auto || ((g.needsAim || (d > 5 && q.smart > 0)) && (!f.act || f.act === 'raise' || (f.act === 'aim' && f.power < 1)));
