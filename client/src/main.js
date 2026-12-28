@@ -33,6 +33,7 @@ import { createMap } from './map.js';
 import { createChat } from './chat.js';
 import { createNet } from './net.js';
 import { createPlayer } from './player.js';
+import { createSteps } from './steps.js';
 import { buildTown } from './town.js';
 import { buildTraces } from './traces.js';
 import { createUI } from './ui.js';
@@ -232,6 +233,7 @@ const compass = createCompass(document.getElementById('ui'), { phone, onOpen: ()
 /** Experience and knots. */
 function grow(m) {
   const changed = tree.hear(m);
+  if (!steps) guide(m.xp);
   if (changed) player?.learn();
   if (m.level) { audio.sharp(); ui.say(`Уровень ${m.level}. Можно завязать узел.`); }
   if (m.tied) { audio.coin({ near: 1 }); ui.say(`${m.tied}: завязано.`); }
@@ -317,8 +319,9 @@ function frame(now) {
   const here = placeAt(me.x, me.z);
   if (here !== place) ui.place((place = here));
   const busy = map.isOpen || loot.bag.isOpen || loot.store.isOpen || tree.isOpen, own = [...loot.graves.values()].filter((g) => g.own);
-  compass.update(dt, { me, friends: mates, graves: own, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, riding: player.riding, hidden: busy || !!document.querySelector('.death'), boss: !!giant?.boss.awake, project: (x, z) => eye.screen(lead.set(x, height(x, z) + 1, z)) });
-  if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: mates, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, graves: [...loot.graves.values()].filter((g) => g.own), known });
+  compass.update(dt, { me, friends: mates, graves: own, job: loot.board.mark, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, riding: player.riding, hidden: busy || !!document.querySelector('.death'), boss: !!giant?.boss.awake, project: (x, z) => eye.screen(lead.set(x, height(x, z) + 1, z)) });
+  if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: mates, job: loot.board.mark, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, graves: [...loot.graves.values()].filter((g) => g.own), known });
+  if (steps && !steps.over) steps.update(dt, newcomer(busy));
   if (input.take('bag') && !tree.isOpen) loot.toggle();
 
   renderer.render(scene, eye.camera);
@@ -327,10 +330,25 @@ function frame(now) {
 const known = new Set(JSON.parse(localStorage.getItem('petlya-known') ?? '[]'));
 addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.target.closest?.('input')) map.toggle(); });
 
+/** What the first steps look at. */
+let steps = null;
+function newcomer(busy) {
+  const { me, fighter: f, riding } = player, { mark, held } = loot.board, to = (o) => Math.hypot(o.x - me.x, o.z - me.z);
+  let foe = Infinity;
+  for (const o of foes.all.values()) if (o.act !== ACT.dead && !o.hidden && !o.dead) foe = Math.min(foe, to(o));
+  return { x: me.x, z: me.z, hp: f.hp, rounds: f.drum.length, hand: f.hand, riding, town: to(PLACES.town) < 60, job: held, gap: mark ? to(mark) : Infinity, foe, busy: busy || f.act === 'down' || f.act === 'hung' };
+}
+
+/** A newcomer is led by the hand; whoever has been here before gets the whole list of keys for a moment. */
+function guide(xp) {
+  steps = createSteps({ say: (text) => ui.hint(text), touch: () => phone || input.touch, fresh: xp < 40 });
+  if (!steps.over) return;
+  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Ctrl / X скрытность   C парирование   Q клинок / ствол   ПКМ парирование / прицел   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   G монета   T рядом   Shift+T всем');
+  setTimeout(() => ui.hint(null), 16000);
+}
+
 function begin() {
   last = performance.now() / 1000;
   renderer.setAnimationLoop(frame);
-  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Ctrl / X скрытность   C парирование   Q клинок / ствол   ПКМ парирование / прицел   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   G монета   T рядом   Shift+T всем');
-  setTimeout(() => ui.hint(null), 16000);
   if (location.hash === '#dev') window.game = { ambient, loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }

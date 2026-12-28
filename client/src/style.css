@@ -460,6 +460,12 @@ html:not(.touch) .has-boss .hint { top: auto; bottom: calc(var(--bottom) + 4px);
 .goods i { font-style: normal; font-size: 13px; }
 .goods .moved { color: var(--bone); }
 
+.job { position: absolute; top: calc(var(--top) + 262px); right: var(--right); max-width: 180px; text-align: right; font-size: 14px; line-height: 1.25; text-shadow: 0 1px 2px #000; }
+.job b { display: block; font-size: 16px; font-weight: 400; color: #efd9a4; }
+.job span { color: #b9b09f; }
+.job.ready b { color: #e0b45c; }
+.touch .job { top: var(--top); right: auto; left: calc(var(--left) + 370px); max-width: 170px; text-align: left; font-size: 12px; }
+.touch .job b { font-size: 14px; }
 .say { position: absolute; left: 50%; top: 28%; width: max-content; max-width: min(520px, 46vw); transform: translateX(-50%); font: 400 clamp(17px, 2.8vh, 23px)/1.3 var(--serif); text-align: center; text-wrap: balance; animation: say ease-in-out both; }
 @keyframes say { 0%, 100% { opacity: 0; } 8%, 86% { opacity: 1; } }
 

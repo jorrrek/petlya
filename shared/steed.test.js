@@ -14,15 +14,15 @@ function rider(x = OPEN[0], z = OPEN[1]) {
 test('with loose reins the horse slows through its gaits and stands within two and a half seconds', () => {
   const { h, run } = rider();
   run(2, DOWN);
-  assert.ok(h.v > 11);
+  assert.ok(h.v > 9);
   run(0.8, LOOSE);
   assert.ok(h.v > 3, 'not nailed to the spot');
   run(1.7, LOOSE);
   assert.equal(h.v, 0);
 });
 
-test('it goes where it is told: a quarter turn at a gallop within a second, a full one within two', () => {
-  for (const [cmd, way, time] of [[{ x: 1, z: 0 }, Math.PI / 2, 1], [{ x: 0, z: -1 }, Math.PI, 2]]) {
+test('it goes where it is told: a quarter turn at a gallop within a second and a quarter, a full one within two', () => {
+  for (const [cmd, way, time] of [[{ x: 1, z: 0 }, Math.PI / 2, 1.25], [{ x: 0, z: -1 }, Math.PI, 2]]) {
     const { h, run } = rider();
     run(2, DOWN);
     run(time, cmd);
@@ -39,14 +39,30 @@ test('a pack at its heels does not take the reins out of the hands', () => {
   assert.deepEqual(said, []);
 });
 
-test('a short push sets a trot, a longer one a gallop', () => {
+test('a tap of the reins only leans it that way, a held one brings it round smoothly', () => {
+  for (const [time, least, most] of [[0.08, 0, 0.2], [0.3, 0.2, 0.9]]) {
+    const { h, run } = rider();
+    run(2.5, DOWN);
+    run(time, { x: 1, z: 0 });
+    run(0.8, LOOSE);
+    assert.ok(h.face >= least && h.face < most, `${time}: ${h.face}`);
+  }
+  const { h, run } = rider();
+  run(2.5, DOWN);
+  let was = 0;
+  for (let i = 0; i < 60; i++) { const f = h.face; run(DT, { x: 1, z: 0 }); const spin = wrap(h.face - f) / DT; assert.ok(Math.abs(spin - was) < 0.25, 'no jerk'); was = spin; }
+});
+
+test('a short push sets a walk, a longer one a trot, a held one a gallop', () => {
   const { h, run } = rider();
   run(0.18, DOWN);
-  assert.ok(h.v > 1 && h.v <= HORSE.trot);
+  assert.ok(h.v > 0 && h.v <= 2.6);
+  run(0.4, DOWN);
+  assert.ok(h.v <= HORSE.trot);
   run(1.5, LOOSE);
   assert.equal(h.v, 0);
-  run(2, DOWN);
-  assert.ok(h.v > 12);
+  run(2.5, DOWN);
+  assert.equal(h.v, HORSE.gallop);
 });
 
 test('a pull against the run reins it in, and it stays there', () => {
@@ -62,7 +78,7 @@ test('spurs cost breath, and a blown horse gallops no faster than it can', () =>
   const { h, m, said, run } = rider(0, 0);
   const at = (seconds) => { for (let i = 0; i < seconds * 60; i++) { Object.assign(h, { x: OPEN[0], z: OPEN[1] }); rideSteed(h, m, { ...DOWN, spur: true }, {}, DT, (w) => said.push(w)); } };
   at(4);
-  assert.ok(h.v > 16);
+  assert.equal(h.v, HORSE.spur);
   at(8);
   assert.ok(said.includes('blown'));
   assert.ok(h.v <= HORSE.gallop + 0.1);
@@ -71,7 +87,7 @@ test('spurs cost breath, and a blown horse gallops no faster than it can', () =>
 test('left alone with something terrible it runs from it; driven at it, it rears', () => {
   const threats = [{ x: OPEN[0], z: OPEN[1] + 5, k: 2.8 }];
   const bolt = rider();
-  bolt.run(2, LOOSE, { threats });
+  bolt.run(3, LOOSE, { threats });
   assert.ok(bolt.h.z < OPEN[1] - 4);
   const pushed = rider();
   for (let i = 0; i < 240 && !pushed.said.length; i++) { Object.assign(pushed.h, { x: OPEN[0], z: OPEN[1] }); rideSteed(pushed.h, pushed.m, DOWN, { threats }, DT, (w) => pushed.said.push(w)); }

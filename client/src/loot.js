@@ -5,6 +5,7 @@ import { describe } from '../../shared/forge.js';
 import { STASHES } from '../../shared/trails.js';
 import { SMITH } from '../../shared/trade.js';
 import { createBag } from './bag.js';
+import { createBoard } from './board.js';
 import { createShop } from './shop.js';
 import { createPortraits } from './portrait.js';
 import { createThings } from './things.js';
@@ -46,6 +47,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
     },
   });
   const view = () => ({ ...own, shop });
+  const board = createBoard({ root, send, ui, audio });
 
   // The find at one's feet, in a few words: what it is and what it would change.
   const card = document.createElement('div');
@@ -133,10 +135,14 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
     raised(m) { lying = null; waiting?.({ raised: true, by: m.by }); },
     wares({ who, list, hint }) { counter = { who, wares: list, hint: hint ?? (counter?.who === who ? counter.hint : null) }; bag.close(); store.show({ ...counter, own }); },
     roamer: (m) => folk.camp(m),
+    board: (m) => board.board(m),
+    job: (m) => board.job(m),
   };
 
   return {
-    graves, opened, bag, things, market, store,
+    graves, opened, bag, things, market, board,
+    /** Any counter at all: a merchant's or the notice board. */
+    store: { get isOpen() { return store.isOpen || board.isOpen; } },
     /** Lying on the ground while friends are about: { left, total }. */
     get lying() { return lying; },
     letGo() { send('letgo'); },
@@ -144,6 +150,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
     /** Returns true when the message was about things. */
     hear(m) { if (!HEAR[m.t]) return false; HEAR[m.t](m); return true; },
     toggle() {
+      if (board.isOpen) return board.close();
       if (store.isOpen) { counter = null; return store.close(); }
       if (bag.isOpen) { if (own?.trade) send('undeal'); bag.close(); shop = null; } else if (own) { audio.cloth({ near: 1 }); bag.open(view()); }
     },
@@ -158,6 +165,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
       if (best && !(grave && Math.hypot(grave.x - me.x, grave.z - me.z) < least)) return { label: 'Взять', run: () => send('pick', { id: best.id }) };
       if (grave) return { label: grave.own ? 'Вернуть своё' : 'Раскопать', run: () => send('dig', { id: grave.id }) };
       for (const s of STASHES) if (!opened.has(s.id) && near(s)) return { label: 'Вскрыть', run: () => send('open', { id: s.id }) };
+      if (board.near(me)) return { label: board.held?.ready ? 'Получить награду' : 'Доска заказов', run: () => board.ask() };
       const who = folk.near(me);
       if (who && who !== 'smith') return { label: who === 'trader' ? 'Лавка' : 'Торговец', run: () => { audio.cloth({ near: 1 }); send('wares', { who }); } };
       if (near(SMITH, SMITH.r)) return { label: 'Кузнец', run: () => { shop = 'smith'; bag.open(view()); } };
@@ -175,6 +183,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
     async bury() {
       bag.close();
       store.close();
+      board.close();
       shop = counter = lying = null;
       look(null);
       send('died');
@@ -193,6 +202,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
         d.asked = performance.now() + 1000;
         send('pick', { id: d.id });
       }
+      if (board.isOpen && !board.near(me)) board.close();
       if (counter && !folk.near(me)) { counter = null; store.close(); }
       if (shop && Math.hypot(SMITH.x - me.x, SMITH.z - me.z) > SMITH.r + 2) { shop = null; bag.close(); }
     },

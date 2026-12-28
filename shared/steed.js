@@ -10,7 +10,7 @@ import { wrap } from './move.js';
 export const GAITS = [0, 2.6, HORSE.trot, HORSE.gallop, HORSE.spur];
 const STAND = 0, WALK = 1, TROT = 2, GALLOP = 3, SPUR = 4;
 const LOOSE = [0, 0.3, 0.3, 0.3, 0.1]; // seconds with loose reins before the horse drops to the gait below
-const URGE = 0.2; // a push shorter than this only sets a trot
+const URGE = [0.18, 0.7]; // a tap sets a walk, a longer push a trot, and only a held one a gallop
 const WIND = { spend: 1 / 9, rest: 1 / 14, low: 0.25 }; // of breath, a second
 const REAR = { time: 0.95, wait: 8 };
 const LOOKS = [0, 0.28, -0.28, 0.6, -0.6, 0.95, -0.95, 1.4, -1.4, 2, -2, 2.6, -2.6]; // where it would rather go, in radians off the wanted way
@@ -84,10 +84,12 @@ export function rideSteed(h, m, cmd, sense, dt, say = () => {}) {
   if (asked) {
     m.loose = 0;
     m.held += dt;
-    const most = cmd.spur && !m.blown ? SPUR : push < 0.55 || m.held < URGE ? TROT : GALLOP;
-    m.gait = push < 0.55 ? TROT : Math.max(m.gait === SPUR && !cmd.spur ? GALLOP : m.gait, most);
+    const most = cmd.spur && !m.blown ? SPUR : m.held < URGE[0] ? WALK : push < 0.55 || m.held < URGE[1] ? TROT : GALLOP;
+    m.gait = push < 0.55 ? Math.min(most, TROT) : Math.max(m.gait === SPUR && !cmd.spur ? GALLOP : m.gait, most);
     m.way = want;
   } else {
+    // The turn ends with the press: a touch of the reins is a touch, not an order to come all the way round.
+    if (m.held > 0) m.way = wrap(h.face + (h.spin ?? 0) * 0.12);
     m.held = 0;
     if ((m.loose += dt) > LOOSE[m.gait] && m.gait > STAND) { m.gait--; m.loose = 0; }
     if (m.gait === STAND) m.way = null;
@@ -106,7 +108,7 @@ export function rideSteed(h, m, cmd, sense, dt, say = () => {}) {
     // Left alone with a horror, it bolts until told otherwise. Told where to go, it goes, and only leans away a little.
     if (!asked) { way = m.way = out; m.gait = Math.max(m.gait, GALLOP); m.loose = 0; goal = GAITS[m.gait]; } else way = want + clamp(wrap(out - want), -1, 1) * 0.15 * m.nerve;
     // Driven at something terrible at close quarters it may refuse.
-    if (asked && m.nerve > 0.92 && !m.calm && h.v < 10.5 && h.jump <= 0 && Math.abs(wrap(out - want)) > 2) {
+    if (asked && m.nerve > 0.92 && !m.calm && h.v < HORSE.gallop * 0.8 && h.jump <= 0 && Math.abs(wrap(out - want)) > 2) {
       m.rear = REAR.time;
       m.calm = REAR.wait;
       m.nerve = 0.35;
@@ -141,7 +143,7 @@ export function idleSteed(h, m, home, sense, dt) {
     const out = Math.atan2(fear.x, fear.z);
     if ((m.look -= dt) <= 0) { m.look = EYE; m.veer = judge(h, m, out); }
     m.graze = null;
-    return drive(h, out + m.veer, 11, 1.2, dt, true);
+    return drive(h, out + m.veer, HORSE.gallop, 1.2, dt, true);
   }
   const off = Math.hypot(home.x - h.x, home.z - h.z);
   if (off > 16) m.graze = { x: home.x + Math.sin(m.jig) * 5, z: home.z + Math.cos(m.jig) * 5 };

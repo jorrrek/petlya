@@ -91,7 +91,7 @@ const old = {
   },
 };
 const veteran = { ...old, own: { ...old.own, coins: 16, raccoon: true, mount: 'raccoon', grabReady: 1234, dry: 5 } };
-const defaults = { coins: 0, raccoon: false, mount: 'horse', grabReady: 0, dry: 8, xp: 0, perks: [] };
+const defaults = { coins: 0, raccoon: false, panther: false, job: null, jobbed: { day: 0, done: [] }, mount: 'horse', grabReady: 0, dry: 8, xp: 0, perks: [] };
 const grave = { id: 'stone', owner: key(token), name: old.name, x: old.x, z: old.z, goods, items: [weapon('relic', 'pistols')] };
 const write = (name, data) => writeFile(name, JSON.stringify(data));
 

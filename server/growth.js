@@ -22,16 +22,20 @@ export class Growth {
     this.tell(p, { add: xp, ...(level > was ? { level } : {}) });
   }
 
-  fallen(f, by) {
-    const worth = (WORTH[f.kind] ?? 0) * (f.elite ? 3 : 1), heirs = new Set();
-    if (!worth) return;
+  /** Everybody who had a hand in it, with the teammates near by. */
+  heirs(f, by) {
+    const heirs = new Set();
     for (const id of [...(f.hurtBy ?? []), by?.id]) {
       const p = this.players.get(id);
       if (!p) continue;
       heirs.add(p);
       for (const q of p.team ?? []) if (gap(q, f) < NEAR) heirs.add(q);
     }
-    for (const p of heirs) this.earn(p, worth);
+    return heirs;
+  }
+  fallen(f, by) {
+    const worth = (WORTH[f.kind] ?? 0) * (f.elite ? 3 : 1);
+    if (worth) for (const p of this.heirs(f, by)) this.earn(p, worth);
   }
 
   hear(p, m) {

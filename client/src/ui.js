@@ -194,6 +194,7 @@ export function createUI() {
     el('dt', '', cell).textContent = label;
     return { key, cell, count: el('dd', '', cell), delta: el('i', '', cell) };
   });
+  const jobBox = el('div', 'job', hud), jobLine = el('b', '', jobBox), jobWhere = el('span', '', jobBox);
   let goodsSeen = null;
   let goodsTimer = 0;
 
@@ -217,7 +218,7 @@ export function createUI() {
   const status = el('div', 'status', root);
   status.setAttribute('role', 'status');
   el('div', 'rotate', root).textContent = 'Поверни телефон';
-  for (const node of [hint, health, gunBox, status, lowVeil, bossBox, poolBox, partyBox, goodsBox, sayBox, downBox, raiseBox]) node.hidden = true;
+  for (const node of [hint, health, gunBox, status, lowVeil, bossBox, poolBox, partyBox, goodsBox, jobBox, sayBox, downBox, raiseBox]) node.hidden = true;
 
   const labels = new Map(); // id -> { node, name, x, y, visible }
   const foes = new Map(); // id -> bar over an enemy
@@ -631,6 +632,14 @@ export function createUI() {
       goodsBox.hidden = false;
       clearTimeout(goodsTimer);
       goodsTimer = setTimeout(() => { goodsBox.hidden = true; }, GOODS_MS);
+    },
+
+    /** The sheet from the notice board in the pocket: { text, small, ready } or null. */
+    job(line) {
+      jobBox.hidden = !line;
+      jobBox.classList.toggle('ready', !!line?.ready);
+      jobLine.textContent = line?.text ?? '';
+      jobWhere.textContent = line?.small ?? '';
     },
 
     say(text) {

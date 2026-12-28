@@ -41,7 +41,7 @@ test('a horse builds up speed, turns wide at a gallop and tight at a walk', () =
   const h = newHorse(...OPEN);
   h.face = Math.PI;
   run(1, () => stepHorse(h, 0, -1, false, DT));
-  assert.ok(h.v > 5 && h.v < HORSE.gallop * 0.75, `after a second: ${h.v}`);
+  assert.ok(h.v > 4 && h.v < HORSE.gallop * 0.75, `after a second: ${h.v}`);
   const turn = (v) => { const q = newHorse(...OPEN); q.v = v; const a = q.face; stepHorse(q, 1, 0, false, DT); return Math.abs(wrap(q.face - a)); };
   assert.ok(turn(1) > turn(HORSE.gallop) * 1.7);
 });
@@ -94,7 +94,7 @@ test('a timed gallop jump clears a fence at different frame rates', () => {
     };
     assert.ok(ride(false).x < -124);
     const h = ride(true);
-    assert.ok(h.x > -118);
+    assert.ok(h.x > -121);
     assert.equal(h.jump, 0);
     assert.equal(jumpMount(h), false);
     run(0.3, () => stepHorse(h, 1, 0, false, DT));

@@ -351,7 +351,7 @@ function discover(c, p, boxes) {
 }
 
 function marks(c, state, pixels, cache) {
-  const {me, friends, graves, roamer} = state;
+  const {me, friends, graves, roamer, job} = state;
   let i = 0, dirty = false;
   function check(value) {
     if (cache[i] !== value) dirty = true;
@@ -369,6 +369,8 @@ function marks(c, state, pixels, cache) {
   for (const f of friends) { point(f); check(f.name); }
   for (const g of graves) point(g);
   if (roamer) point(roamer);
+  check(job?.name);
+  if (job) point(job);
   if (!dirty && i === cache.length) return;
   cache.length = i;
   c.clearRect(-HALF, -HALF, size, size);
@@ -389,6 +391,11 @@ function marks(c, state, pixels, cache) {
     c.fillStyle = '#7a4b12';
     circle(c, roamer.x/unit, roamer.z/unit, 5, true);
     c.fillText('Торговец', roamer.x/unit, roamer.z/unit-12);
+  }
+  if (job) {
+    c.fillStyle = '#a63a14';
+    circle(c, job.x/unit, job.z/unit, 6, true);
+    c.fillText(job.name, job.x/unit, job.z/unit + (job.z > 0 ? -12 : 22)); // never over the edge of the paper
   }
   // Keep names clear of the player's arrow and of other allies at the same camp.
   const labels = [], limit = HALF / unit;

@@ -4,7 +4,7 @@ import { SNEAK_SPEED } from './stealth.js';
 import { clamp, collide, smooth } from './world.js';
 
 export const FOOT = { speed: 5.4, accel: 42, stop: 60, turn: 15, radius: 0.38, roll: { time: 0.44, dist: 4.5, rest: 0.16 } };
-export const HORSE = { trot: 6.5, gallop: 13, spur: 16.5, accel: 9, brake: 19, coast: 5.5, radius: 0.85, turnSlow: 4.6, turnFast: 2.3, reach: 3.4, jump: 0.96, recovery: 0.28 };
+export const HORSE = { trot: 6, gallop: 10, spur: 13, accel: 5, brake: 12, coast: 5, radius: 0.85, turnSlow: 3, turnFast: 1.7, reach: 3.4, jump: 0.96, recovery: 0.28 };
 
 export const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 const toward = (v, goal, step) => (v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step));
@@ -97,12 +97,12 @@ export function drive(h, way, goal, zeal, dt, weighty = false) {
     h.skid = false;
   } else if (way !== null) {
     const diff = wrap(way - h.face), sharp = Math.abs(diff);
-    h.skid = sharp > (h.skid ? 1.2 : 2.1) && h.v > (h.skid ? 2 : 6.5);
+    h.skid = sharp > (h.skid ? 1.2 : 2.1) && h.v > (h.skid ? 2 : 6);
     goal = h.skid ? 1.5 : goal * (1 - 0.4 * smooth(0.5, 1.9, sharp));
     rate = goal > h.v ? HORSE.accel * zeal : HORSE.brake * (h.skid ? 1 : 0.6);
     const agile = HORSE.turnSlow + (HORSE.turnFast - HORSE.turnSlow) * smooth(2, HORSE.gallop, h.v);
     if (weighty) {
-      h.spin = toward(h.spin ?? 0, clamp(diff * 7, -agile, agile), (h.v > 5 ? 18 : 26) * dt);
+      h.spin = toward(h.spin ?? 0, clamp(diff * 4, -agile, agile), (h.v > 5 ? 7 : 11) * dt);
       turned = Math.abs(h.spin * dt) > sharp ? diff : h.spin * dt;
     } else turned = clamp(diff, -agile * dt, agile * dt);
     h.face = wrap(h.face + turned);
@@ -136,7 +136,7 @@ export function callHorse(h, who, guide, dt) {
     // Close by it looks where the owner runs; far away it looks at the way to him.
     const dx = p.x - h.x + sin * v * near, dz = p.z - h.z + cos * v * near, along = (x - h.x) * sin + (z - h.z) * cos;
     const goal = v > 1 && d < 3 ? Math.max(0, v + along * 2.5) : Math.min(HORSE.gallop, v + d * 1.7);
-    drive(h, Math.hypot(dx, dz) > 0.05 ? Math.atan2(dx, dz) : null, goal, 1.3, dt);
+    drive(h, Math.hypot(dx, dz) > 0.05 ? Math.atan2(dx, dz) : null, goal, 2.2, dt); // without a rider it is quicker off the mark
   }
   return Math.hypot(h.x - who.x, h.z - who.z);
 }

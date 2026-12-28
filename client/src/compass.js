@@ -7,7 +7,7 @@ import { RUINS } from '../../shared/ruins.js';
 import { FENCES } from '../../shared/traces.js';
 import { POIS } from '../../shared/layout.js';
 
-const PX = 2, TAU = Math.PI * 2, FRIEND = '#6fc3a4', DOWN = '#d8483c', GOLD = '#e0b45c', BONE = '#d8cfbd';
+const PX = 2, TAU = Math.PI * 2, FRIEND = '#6fc3a4', DOWN = '#d8483c', GOLD = '#e0b45c', BONE = '#d8cfbd', EMBER = '#e2703a'; // ember: where the sheet from the notice board leads
 
 /** The whole county once, seen as from a height at dusk: light roads, pale roofs, dark trees. */
 function survey() {
@@ -81,7 +81,7 @@ export function createCompass(root, { phone, onOpen }) {
     c.fill();
     c.restore();
   }
-  function draw(me, face, friends, graves, roamer) {
+  function draw(me, face, friends, graves, roamer, job) {
     const k = (R - 9) / span;
     c.setTransform(ratio, 0, 0, ratio, view.width / 2, view.height / 2);
     c.clearRect(-R, -R, size, size);
@@ -103,6 +103,7 @@ export function createCompass(root, { phone, onOpen }) {
     if (Math.hypot(PLACES.town.x - me.x, PLACES.town.z - me.z) > span) spot(PLACES.town.x - me.x, PLACES.town.z - me.z, BONE, 3);
     for (const g of graves) spot(g.x - me.x, g.z - me.z, '#c43a2e', 3, true);
     if (roamer) spot(roamer.x - me.x, roamer.z - me.z, GOLD, 3.4);
+    if (job) spot(job.x - me.x, job.z - me.z, EMBER, 4.6);
     for (const f of friends) spot(f.x - me.x, f.z - me.z, f.down ? DOWN : FRIEND, 3.8);
     c.save();
     c.rotate(-face);
@@ -138,7 +139,7 @@ export function createCompass(root, { phone, onOpen }) {
     for (const [id, node] of leads) if (!seen.has(id)) { node.remove(); leads.delete(id); }
   }
   return {
-    update(dt, { me, friends, graves, roamer, riding, hidden, boss, project }) {
+    update(dt, { me, friends, graves, roamer, job, riding, hidden, boss, project }) {
       const off = hidden || (phone && boss);
       if (box.hidden !== off) box.hidden = off;
       if (arrows.hidden !== hidden) arrows.hidden = hidden;
@@ -147,7 +148,7 @@ export function createCompass(root, { phone, onOpen }) {
       lead(me, friends, project);
       if (off || (due -= dt) > 0) return;
       due = 1 / 30;
-      draw(me, me.face, friends, graves, roamer);
+      draw(me, me.face, friends, graves, roamer, job);
     },
   };
 }

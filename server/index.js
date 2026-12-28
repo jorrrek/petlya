@@ -18,6 +18,7 @@ import { DAY_LENGTH, EDGE, PLACES, clamp, nightness } from '../shared/world.js';
 import { fileServer } from './files.js';
 import { strike } from './duel.js';
 import { Growth } from './growth.js';
+import { Jobs } from './jobs.js';
 import { Loot } from './loot.js';
 import { Duels } from './duels.js';
 import { Market, scatter } from './market.js';
@@ -127,12 +128,12 @@ const loot = new Loot({
   waits: (p) => mercy.fell(p, Date.now()),
   friends: (p, key) => [...(p.team ?? [])].some((q) => q.key === key),
 });
-const growth = new Growth({ players, send: tell, changed(p) { place(p); save(p); } }), traders = new Traders(loot);
+const growth = new Growth({ players, send: tell, changed(p) { place(p); save(p); } }), traders = new Traders(loot), jobs = new Jobs({ loot, growth, send: tell });
 teams.bound = (p) => mercy.bound(p);
 const market = new Market(loot);
 const duels = new Duels(players, send);
 await loot.restore();
-realm.fallen = (f, by) => { growth.fallen(f, by); loot.fallen(f, by); };
+realm.fallen = (f, by) => { growth.fallen(f, by); jobs.fallen(f, by); loot.fallen(f, by); };
 
 /** Keeps the realm's idea of a player next to what he reports. */
 function place(p) {
@@ -229,6 +230,7 @@ wss.on('connection', (ws, req) => {
       };
       loot.arrive(p, old);
       growth.arrive(p);
+      jobs.arrive(p);
       p.lastOwn = JSON.stringify(p.own);
       p.waking = true; // the first word about where he stands is believed: he may be back after a lost connection
       players.set(p.id, p);
@@ -237,6 +239,7 @@ wss.on('connection', (ws, req) => {
       broadcast({ t: 'enter', ...card(p) }, p);
       loot.greet(p);
       growth.tell(p);
+      jobs.tell(p);
       send(ws, traders.where());
       teams.sync();
       return;
@@ -324,8 +327,8 @@ wss.on('connection', (ws, req) => {
         broadcast({ t: 'mountKind', id: p.id, kind: 'horse' });
         loot.tell(p, 'Тест покупки сброшен.');
       }
-    } else if (mercy.hear(p, m, Date.now()) || growth.hear(p, m) || traders.hear(p, m) || market.hear(p, m) || loot.hear(p, m)) {
-      // friends on the ground, knots, merchants, finds, graves, the smith, trades
+    } else if (mercy.hear(p, m, Date.now()) || growth.hear(p, m) || jobs.hear(p, m) || traders.hear(p, m) || market.hear(p, m) || loot.hear(p, m)) {
+      // friends on the ground, knots, the notice board, merchants, finds, graves, the smith, trades
     } else if (m.t === 'ping') send(ws, { t: 'pong', n: Number(m.n) || 0 });
   });
 
