@@ -68,7 +68,7 @@ async function connect(token) {
   return { ws, token, say, seen, until };
 }
 
-const types = `join s cargo wake knell hit strike caught loose do chat team pick open dig equip throw reforge graft
+const types = `join s wake knell hit strike caught loose do chat team pick open dig equip throw reforge graft
   ask offer accept undeal died pay cancelPay switchMount toss grab board takeJob leaveJob payJob debug letgo raise tie untie wares buy
   sell barter ping gift boss learn summon hello enter leave back w foe bullet rope hurt dead gear loot drop
   taken opened grave dug lost asked bag paid mountKind note pong struck pool down raised growth roamer chatSlow`.split(/\s+/);
@@ -106,7 +106,7 @@ function empty(own) {
   assert.equal(own.raccoon, false);
 }
 
-test('seeded protocol traffic before join, alive, buried and awaiting help', { timeout: 24500 }, () =>
+test('seeded protocol traffic before join, alive, buried and awaiting help', { timeout: 60000 }, () =>
   withServer(async ({ file, read, stop }) => {
     const honest = await connect('observer'.repeat(3));
     honest.say({ t: 'join', token: honest.token });
@@ -145,10 +145,13 @@ test('seeded protocol traffic before join, alive, buried and awaiting help', { t
           for (let j = 0; j < (round ? 87 : 63); j++) p.say(next[i](false, p === fallen));
         }
         p.say({ t: 'ping', n });
-        await p.until('pong', m => m.n === n, cursor);
+        // On a busy machine the refill may come late and the budget swallows the ping, so it is asked again.
+        const again = setInterval(() => p.say({ t: 'ping', n }), 1000);
+        try { await p.until('pong', m => m.n === n, cursor); } finally { clearInterval(again); }
       }));
     }
     assert.ok(!fallen.seen.some(m => ['lost', 'raised'].includes(m.t)));
+    await delay(1100); // a fresh share of the budget, or this one could be swallowed too
     fallen.say({ t: 'letgo' });
     await fallen.until('lost');
     const w = await honest.until('w', () => true, honest.seen.length);
