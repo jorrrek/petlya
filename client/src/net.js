@@ -19,6 +19,7 @@ function token() {
  */
 export function createNet(who, on) {
   const key = token(), others = new Map(), later = [];
+  let stealth = false, alert = null, searching = false;
   let ws, tries = 0, me = 0, clock = 0, wait = 0, over = false;
 
   // The server's time in ours: the fastest message of the last ten seconds had the least delay in it.
@@ -38,6 +39,8 @@ export function createNet(who, on) {
     ws.onclose = (e) => {
       for (const id of [...others.keys()]) drop(id);
       me = 0;
+      alert = null;
+      stealth = searching = false;
       best = spare = Infinity;
       later.length = 0;
       const reason = { 4002: 'full', 4003: 'elsewhere', 4004: 'saveError' }[e.code];
@@ -55,11 +58,14 @@ export function createNet(who, on) {
       const again = tries > 0;
       tries = 0;
       me = m.id;
+      stealth = !!m.stealth;
       clock = m.clock;
       on.link('ok');
       on.hello(m, again);
       m.players.forEach(meet);
     } else if (m.t === 'w') {
+      alert = m.alert ?? null;
+      searching = !!m.searching;
       // Ease towards the server's clock instead of jumping.
       clock += Math.abs(m.c - clock) > 2 ? m.c - clock : (m.c - clock) * 0.1;
       const at = local(m.n);
@@ -87,6 +93,9 @@ export function createNet(who, on) {
   return {
     others,
     send,
+    get stealth() { return stealth; },
+    get alert() { return alert; },
+    get searching() { return searching; },
     get id() { return me; },
     get clock() { return clock; },
     get online() { return me > 0; },
@@ -114,7 +123,7 @@ export function createNet(who, on) {
       const before = a.s[14] ?? 0, after = b.s[14] ?? 0;
       return {
         jump: after > before ? after : before + (after - before) * f,
-        x: mix(0), z: mix(1), face: turn(2), stance: b.s[3], hx: mix(4), hz: mix(5), hface: turn(6), hv: mix(7), riding: b.s[8] > 0,
+        x: mix(0), z: mix(1), face: turn(2), stance: b.s[3], sneaking: b.s[15] === 1, hx: mix(4), hz: mix(5), hface: turn(6), hv: mix(7), riding: b.s[8] > 0,
         speed: Math.hypot(vx, vz), heading: Math.atan2(vx, vz), hp: b.s[11], scar: b.s[12], hand: b.s[13] ? 'gun' : 'blade',
       };
     },

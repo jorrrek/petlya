@@ -31,6 +31,7 @@ export function gunTarget(f, me, intent, targets, far) {
   let best = null, least = Infinity;
   if (intent.aim) {
     const face = Math.atan2(intent.aim.x, intent.aim.z);
+    if (intent.precise) return { best: null, face };
     for (const o of targets) {
       const d = Math.hypot(o.x - me.x, o.z - me.z), off = Math.abs(wrap(angleTo(me, o) - face));
       // A little magnetism: wide up close, narrow far away.

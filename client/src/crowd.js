@@ -101,7 +101,7 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
         if (s.riding && o.sat === 0) o.from.copy(hero.group.position);
         o.sat = s.riding ? Math.min(1, o.sat + dt / 0.42) : 0;
         hero.saddled += ((s.riding ? 1 : 0) - hero.saddled) * (1 - Math.exp(-14 * dt));
-        if (s.stance === 1 && !hero.fallen) hero.fall();
+        if (s.stance === 1 && !hero.fallen) hero.fall(height);
         else if (s.stance !== 1 && hero.fallen) hero.rise(0.7);
         o.gear.hold(s.hand);
         const aim = s.hand === 'gun' && s.stance === 3 ? 1 : 0;
@@ -110,7 +110,7 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
           hero.update(dt, { aim, twist: clamp(wrap(s.face - s.hface), -2.1, 2.1) });
           hero.sit(o.horse, o.sat, o.from);
         } else {
-          hero.update(dt, { speed: s.speed, heading: s.heading, face: s.face, aim });
+          hero.update(dt, { sneaking: s.sneaking, speed: s.speed, heading: s.heading, face: s.face, aim });
           // Hanging in the noose, or just let out of it.
           const y = height(s.x, s.z), neck = s.stance === 4 ? noose(id) : null;
           if (neck) o.lift = Math.max(0, neck.y - 1.5 - y); else if (o.lift > 0) o.lift = Math.max(0, o.lift - (o.drop = (o.drop ?? 0) + 24 * dt) * dt); else o.drop = 0;

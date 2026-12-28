@@ -1,8 +1,8 @@
-import { DEN, GRAB_MS, GRAB_RADIUS, PAY_MS, PRICE_RACCOON, PURSE } from '../shared/market.js';
+import { DEN, GRAB_MS, GRAB_RADIUS, PAY_MS, PURSE, nearestStall } from '../shared/market.js';
 
 const distance = (p, spot) => Math.hypot(p.s[0] - spot.x, p.s[1] - spot.z);
 const onFoot = (p) => p.s[8] === 0 && p.s[11] > 0 && p.s[3] !== 4;
-const atDen = (p) => onFoot(p) && distance(p, DEN) <= DEN.reach + 0.4;
+const atDen = (p, stall) => onFoot(p) && distance(p, stall) <= stall.reach + 0.4;
 
 export function scatter(loot, at, n, spread = 1.4) {
   for (let i = 0; i < n; i++) loot.lay({ coin: true }, at, spread);
@@ -16,7 +16,7 @@ export class Market {
   cancel(p) {
     if (!p.paid) return;
     p.own.coins -= p.paid;
-    scatter(this.loot, DEN, p.paid, 2.4);
+    scatter(this.loot, p.stall ?? DEN, p.paid, 2.4);
     p.paid = 0;
     this.loot.tell(p);
   }
@@ -24,32 +24,33 @@ export class Market {
   mount(p, kind) {
     p.own.mount = kind;
     this.loot.all({ t: 'mountKind', id: p.id, kind });
-    this.loot.tell(p, kind === 'raccoon' ? 'Полоскун твой. «Хватка» собирает монеты и ресурсы вокруг.' : 'Конь снова с тобой.');
+    this.loot.tell(p, kind === 'panther' ? 'Пантера с тобой. Нажми X или кнопку с глазом, чтобы красться в седле.' : kind === 'raccoon' ? 'Полоскун твой. «Хватка» собирает монеты и ресурсы вокруг.' : 'Конь снова с тобой.');
   }
 
   hear(p, m, now = Date.now()) {
-    const { loot } = this, own = p.own;
+    const { loot } = this, own = p.own, stall = nearestStall(p.s[0], p.s[1]);
     switch (m.t) {
       case 'pay':
-        if (own.raccoon || !atDen(p) || now < p.nextPay) break;
+        if (own[stall.kind] || !atDen(p, stall) || now < p.nextPay || (p.paid && p.stall !== stall)) break;
+        p.stall = stall;
         p.nextPay = now + PAY_MS - 35;
-        if (own.coins < PRICE_RACCOON && !p.paid) {
-          loot.send(p, { t: 'note', text: `Не хватает монет: ${PRICE_RACCOON - own.coins}` });
+        if (own.coins < stall.price && !p.paid) {
+          loot.send(p, { t: 'note', text: `Не хватает монет: ${stall.price - own.coins}` });
           break;
         }
         p.paid = (p.paid ?? 0) + 1;
-        if (p.paid === PRICE_RACCOON) {
-          own.coins -= PRICE_RACCOON;
+        if (p.paid === stall.price) {
+          own.coins -= stall.price;
           p.paid = 0;
-          own.raccoon = true;
-          this.mount(p, 'raccoon');
+          own[stall.kind] = true;
+          this.mount(p, stall.kind);
         } else loot.send(p, { t: 'paid', n: p.paid });
         break;
       case 'cancelPay': this.cancel(p); break;
       case 'switchMount':
-        if (own.raccoon && atDen(p) && !(now < p.nextSwitch)) {
+        if (own[stall.kind] && !p.paid && atDen(p, stall) && !(now < p.nextSwitch)) {
           p.nextSwitch = now + 800;
-          this.mount(p, own.mount === 'horse' ? 'raccoon' : 'horse');
+          this.mount(p, own.mount === stall.kind ? 'horse' : stall.kind);
         }
         break;
       case 'toss':
@@ -82,6 +83,6 @@ export class Market {
   }
 
   tick(p, now) {
-    if (p.paid && (!atDen(p) || now > p.nextPay + 1500)) this.cancel(p);
+    if (p.paid && (!atDen(p, p.stall) || now > p.nextPay + 1500)) this.cancel(p);
   }
 }

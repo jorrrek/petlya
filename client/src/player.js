@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { BLADES, GUNS, HEAL } from '../../shared/arsenal.js';
 import { Danger } from '../../shared/danger.js';
+import { createSight } from './sight.js';
 import { killed } from '../../shared/charms.js';
 import { MERCY } from '../../shared/mercy.js';
 import { ceiling, dress, hangUp, letDown, newFighter, raised, reacted, stepFighter, takeBlow } from '../../shared/fighter.js';
@@ -29,6 +30,7 @@ export function createPlayer(game) {
   const hero = new Person(kit[game.sex === 'f' ? 'heroF' : 'heroM'].scene, kit.human, HERO_LIGHT), danger = new Danger(), f = newFighter(game.build);
   let gear = arm(hero, game.build, game.auras);
   scene.add(hero.group, horse.group);
+  const sight = createSight(eye, input);
   const leap = new THREE.Vector3(), timers = [], incoming = new Map();
   let mode = 'foot'; // foot | mounting | riding
   let mounting = 0, called = 0, stride = 0, trail = null, edge = null, aimed = 0, dying = 0, calm = 0, spin = 0, idle = 0;
@@ -51,6 +53,7 @@ export function createPlayer(game) {
     load(e) { for (let i = 0; i < Math.min(e.n, 6); i++) after(0.05 + i * 0.07, () => audio.load({ near: 1 })); },
     hit(e) {
       if (e.foe.rival) return duel(e);
+      if (e.foe.duel) return game.duel.strike(e);
       const foe = foes.get(e.foe.id);
       if (!foe) return;
       const part = foe.boss ? partHit(e.foe, e.hit, e.dx, e.dz, foe.boss.broken) : undefined;
@@ -101,6 +104,7 @@ export function createPlayer(game) {
     spared() { ui.say('Ещё нет'); audio.sharp(); eye.punch(1); },
     steady() { audio.steady(); eye.punch(0.5); },
     shot(e) {
+      me.sneaking = false;
       const g = GUNS[e.type], from = hero.tip('gun', gear.gun.tip, A), size = { revolver: 1, pistols: 0.7, sawnoff: 2, musket: 2.6 }[e.type] * (e.aimed ? 1.3 : 1) * (e.hot ? 1.2 : 0.85), element = e.hot ? e.el ?? 'fire' : 'plain';
       const p = { x: from.x, y: from.y, z: from.z };
       fx.muzzle({ ...p, dx: e.dx, dz: e.dz, size, element });
@@ -120,6 +124,7 @@ export function createPlayer(game) {
       game.net.deed('shot', e.dx, e.dz, e.end, element, e.type, size);
     },
     roll({ tired }) {
+      me.sneaking = false;
       hero.roll();
       audio.roll();
       if (tired) audio.breath();
@@ -167,7 +172,7 @@ export function createPlayer(game) {
     },
     down() {
       if (mode !== 'foot') unseat();
-      hero.fall();
+      hero.fall(height);
       audio.down();
       eye.shake(0.8);
       dying = 0;
@@ -240,6 +245,7 @@ export function createPlayer(game) {
   }
 
   function mount() {
+    me.sneaking = false;
     mode = 'mounting';
     mounting = 0;
     leap.copy(hero.group.position);
@@ -257,6 +263,7 @@ export function createPlayer(game) {
 
   function leave() {
     mode = 'foot';
+    me.sneaking = false;
     const side = steed.face + Math.PI / 2;
     me.x = steed.x + Math.sin(side) * 1.25;
     me.z = steed.z + Math.cos(side) * 1.25;
@@ -294,7 +301,15 @@ export function createPlayer(game) {
   }
 
   function control(dt) {
-    const { x, z } = input.move, down = f.act === 'down', targets = [...foes.targets(), ...rivals()], aim = pointing(dt);
+    const { x, z } = input.move, down = f.act === 'down', targets = game.duel.targets([...foes.targets(), ...rivals()]), aim = pointing(dt);
+    const silentMount = mode === 'riding' && horse.kind === 'panther';
+    const ableToSneak = (mode === 'foot' || silentMount) && !down && f.act !== 'hung' && f.act !== 'hurt' && me.roll <= 0;
+    if (!ableToSneak || !game.net.stealth) me.sneaking = false;
+    if (input.take('sneak') && !game.loot.bag.isOpen && !game.map.isOpen && !down) {
+      if (!game.net.stealth) ui.say('Для скрытности нужен обновлённый сервер.');
+      else if (ableToSneak) me.sneaking = !me.sneaking;
+      else if (mode !== 'foot') ui.say('Сначала спешься.');
+    }
     if (input.take('whistle') && !down) {
       if (mode === 'riding' && game.loot.own?.mount === 'raccoon') game.loot.market.grab();
       else whistle();
@@ -303,10 +318,14 @@ export function createPlayer(game) {
     if (help(dt)) return;
     const mounted = mode === 'riding';
     input.setJump(mounted);
-    if (mounted && roll && !down && f.act !== 'hurt' && f.act !== 'hung') jumpMount(steed);
+    if (mounted && roll && !down && f.act !== 'hurt' && f.act !== 'hung') { if (jumpMount(steed)) me.sneaking = false; }
+    const thumbAim = input.touch && input.attack.held && input.attack.dragging && f.hand === 'gun';
+    const blocked = game.map.isOpen || game.loot.bag.isOpen || game.loot.store.isOpen;
+    const precise = f.hand === 'gun' && (input.aim.right || thumbAim) && !blocked;
+    const secondary = input.take('secondary') && !blocked;
     const intent = {
-      x, z, aim, loose: input.touch, held: input.attack.held, attack: input.take('attack'),
-      roll: mode === 'foot' && roll, parry: input.take('parry'), swap: input.take('swap'), heal: input.take('heal'), skill1: input.take('skill1'), skill2: input.take('skill2'),
+      x, z, aim, precise, loose: input.touch, held: input.attack.held, attack: input.take('attack'),
+      roll: mode === 'foot' && roll, parry: input.take('parry') || (secondary && f.hand === 'blade'), swap: input.take('swap'), heal: input.take('heal'), skill1: input.take('skill1'), skill2: input.take('skill2'),
     };
     if (mode === 'foot') {
       stepFighter(f, me, intent, targets, dt, emit);
@@ -317,7 +336,7 @@ export function createPlayer(game) {
       }
       if (me.roll <= 0 && (stride += v * dt) > 1.55) {
         stride = 0;
-        audio.step({ near: 1 });
+        audio.step({ near: me.sneaking ? .22 : 1 });
         if (v > 4) motes.dust(me.x, height(me.x, me.z), me.z, 0, 0, 0.15, game.dust);
       }
       idle = v < 0.5 ? idle + dt : 0;
@@ -329,7 +348,7 @@ export function createPlayer(game) {
       if (!busy && (find || near) && use) { if (find) find.run(); else mount(); }
     } else {
       if (mode === 'mounting' && (mounting += dt / 0.42) >= 1) mode = 'riding';
-      rideSteed(steed, mind, mode === 'riding' ? { x, z, spur: input.run } : { x, z, spur: false }, alarm(), dt, (what) => STEED[what]?.());
+      rideSteed(steed, mind, mode === 'riding' ? { x, z, spur: input.run && !me.sneaking, sneaking: me.sneaking } : { x, z, spur: false }, alarm(), dt, (what) => STEED[what]?.());
       steed.v = Math.min(steed.v, HORSE.spur * f.traits.horse);
       if (steed.skid && Math.random() < 0.5) motes.dust(steed.x, height(steed.x, steed.z), steed.z, Math.sin(steed.face) * 3, Math.cos(steed.face) * 3, 1, game.dust);
       me.x = steed.x;
@@ -422,12 +441,12 @@ export function createPlayer(game) {
     steed.tired = mind.wind < 0.4;
     horse.update(dt, steed, height);
     hero.saddled += ((mode === 'foot' ? 0 : 1) - hero.saddled) * (1 - Math.exp(-14 * dt));
-    const pointed = f.hand === 'gun' && (['raise', 'aim', 'shot', 'skill'].includes(f.act) || f.ready > 0) ? 1 : 0;
+    const pointed = f.hand === 'gun' && (['raise', 'aim', 'shot', 'skill'].includes(f.act) || f.ready > 0 || input.aim.right) ? 1 : 0;
     // While the blow hangs in the air the body hangs with it.
     const flow = f.stop > 0 ? dt * 0.06 : dt;
     if (mode === 'foot') {
       const v = me.roll > 0 || f.act === 'swing' || f.act === 'hurt' || (f.act === 'skill' && !['greatsword', 'revolver', 'musket', 'axe'].includes(f.skill.type)) ? 0 : Math.hypot(me.vx, me.vz);
-      hero.update(flow, { speed: v, heading: Math.atan2(me.vx, me.vz), face: me.face, aim: pointed });
+      hero.update(flow, { sneaking: me.sneaking, speed: v, heading: Math.atan2(me.vx, me.vz), face: me.face, aim: pointed });
       hero.group.position.set(me.x, height(me.x, me.z) + lift, me.z);
       hero.group.rotation.set(0, me.face, 0);
     } else {
@@ -483,6 +502,9 @@ export function createPlayer(game) {
   return {
     me, steed, hero, fighter: f, danger,
     get mode() { return mode; },
+    drawSight() {
+      sight(f, me, () => game.duel.targets([...foes.targets(), ...rivals()]), !game.map.isOpen && !game.loot.bag.isOpen && !game.loot.store.isOpen && f.hp > 0 && me.roll <= 0);
+    },
     meetMount(den, bought) {
       if (mode !== 'foot' || f.hp <= 0 || Math.hypot(me.x - den.x, me.z - den.z) > HORSE.reach) return;
       called = 0;
@@ -503,7 +525,7 @@ export function createPlayer(game) {
       [me.x, me.z] = s;
       if (mode !== 'foot') [steed.x, steed.z] = s;
     },
-    state: () => [me.x, me.z, me.face, f.act === 'down' ? 1 : f.act === 'hung' ? 4 : f.act === 'charge' ? 2 : f.act === 'aim' || f.ready > 0 ? 3 : 0, steed.x, steed.z, steed.face, steed.v, mode === 'foot' ? 0 : 1, me.vx, me.vz, f.hp, f.scar, f.hand === 'gun' ? 1 : 0, steed.jump],
+    state: () => [me.x, me.z, me.face, f.act === 'down' ? 1 : f.act === 'hung' ? 4 : f.act === 'charge' ? 2 : f.act === 'aim' || f.ready > 0 || (f.hand === 'gun' && input.aim.right) ? 3 : 0, steed.x, steed.z, steed.face, steed.v, mode === 'foot' ? 0 : 1, me.vx, me.vz, f.hp, f.scar, f.hand === 'gun' ? 1 : 0, steed.jump, ...(me.sneaking ? [1] : [])],
     /** New weapons in the hands. Rounds that no longer fit are lost. */
     equip(build) {
       gear.dispose();
@@ -531,6 +553,8 @@ export function createPlayer(game) {
         f.scar = Math.max(0, f.scar - (rest ? 1.2 : calm > 0 ? 0.05 : 0) * dt);
         if (rest) f.heals = f.traits.heals;
       }
+      if (f.act === 'down' || f.act === 'hung' || f.act === 'hurt') me.sneaking = false;
+      input.setSneak(me.sneaking, (mode === 'foot' || horse.kind === 'panther') && game.net.stealth && f.hp > 0);
       pose(dt);
       const room = f.traits.drum;
       ui.health({ hp: f.hp / 100, max: 1, scar: f.scar / 100 });

@@ -3,26 +3,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smooth } from '../../shared/world.js';
 
 const { sin, cos, PI, random } = Math;
-const duration = { crows: 5.6, gust: 6, lights: 10 };
-const dust = new THREE.Color(0xbf996f);
+const duration = 5.6;
 
-function glow() {
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = 64;
-  const ctx = tile.getContext('2d'), g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, '#fffef3');
-  g.addColorStop(.09, '#fffdd9');
-  g.addColorStop(.17, '#abffceaa');
-  g.addColorStop(.42, '#65faba3a');
-  g.addColorStop(1, '#4df2bf00');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(tile);
-}
-
-// Decorative events only. Reuse the same five instance buffers across encounters.
-export function createAmbient({ scene, height, motes, phone, audio, camera }) {
-  const pose = new THREE.Object3D(), count = phone ? 22 : 42;
+// Reuse body and wing instances across flights.
+export function createAmbient({ scene, height, phone, audio }) {
+  const pose = new THREE.Object3D();
   function batch(geometry, material, n, shadows = false) {
     const mesh = new THREE.InstancedMesh(geometry, material, n);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -45,33 +30,19 @@ export function createAmbient({ scene, height, motes, phone, audio, camera }) {
   ].map(([x, y]) => new THREE.Vector2(x, y)))).rotateX(PI / 2);
   const left = batch(wing.clone().scale(-1, 1, 1), feather, 8, true);
   const right = batch(wing, feather, 8, true);
-  const leaves = batch(new THREE.OctahedronGeometry(1).scale(.068, .013, .133),
-    new THREE.MeshBasicMaterial(), count);
-  for (let i = 0; i < count; i++) leaves.setColorAt(i, new THREE.Color([0xbb7734, 0x794424, 0xd7ac64, 0x66371c][i % 4]));
-  const lights = batch(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({
-    map: glow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-  }), count);
-  const groups = { crows: [body, left, right], gust: [leaves], lights: [lights] };
-  const phases = new Float32Array(count);
-  let kind = null, elapsed, x, z, direction, nextPuff, called, wait = 4 + random() * 4, last;
+  const flockMeshes = [body, left, right], phases = new Float32Array(8);
+  let elapsed, x, z, direction, called, active = false, wait = 5 + random() * 6;
 
-  function hide() {
-    if (kind) for (const mesh of groups[kind]) mesh.visible = false;
-    kind = null;
-  }
-
-  function start(event, me) {
-    hide();
-    kind = last = event;
-    elapsed = nextPuff = 0;
+  function start(me) {
+    active = true;
+    elapsed = 0;
     called = false;
     direction = random() < .5 ? 1 : -1;
-    const lead = kind === 'lights' ? 1 : 2.4;
-    x = me.x + me.vx * lead;
-    z = me.z + me.vz * lead;
-    for (let i = 0; i < count; i++) phases[i] = random() * PI * 2;
-    if (kind === 'crows') body.count = left.count = right.count = 4 + Math.floor(random() * 5);
-    wait = 17 + 22 * random();
+    x = me.x + me.vx * 2.4;
+    z = me.z + me.vz * 2.4;
+    for (let i = 0; i < phases.length; i++) phases[i] = random() * PI * 2;
+    body.count = left.count = right.count = 4 + Math.floor(random() * 5);
+    wait = 29 + 43 * random();
   }
 
   function draw(mesh, i) {
@@ -90,7 +61,7 @@ export function createAmbient({ scene, height, motes, phone, audio, camera }) {
       const flap = sin(t * (17 + .65 * p) + p) * smooth(-.75, .2, sin(t * 3 + p));
       const bank = .23 * cos(t + p), yaw = direction * (PI / 2 - .08 * cos(t + p));
       pose.position.set(bx, height(bx, bz) + 4.65 + .45 * sin(t * 1.7 + p) - .07 * flap, bz);
-      pose.scale.setScalar((.9 + .04 * p) * smooth(0, .45, t) * smooth(0, .55, duration.crows - t));
+      pose.scale.setScalar((.9 + .04 * p) * smooth(0, .45, t) * smooth(0, .55, duration - t));
       pose.rotation.set(-.04, yaw, bank, 'YXZ');
       draw(body, i);
       pose.rotation.z = bank + .13 + .94 * flap;
@@ -100,57 +71,20 @@ export function createAmbient({ scene, height, motes, phone, audio, camera }) {
     }
   }
 
-  function vortex(t, fade) {
-    const cx = x + direction * (t - 3) * 3.1, cz = z - 1.8 + sin(t * 1.5);
-    if (t >= nextPuff) {
-      nextPuff = t + .09;
-      motes.add(cx, height(cx, cz) + .2, cz, {
-        vx: -direction, vy: 1.1, vz: cos(t * 6), color: dust, size: .62, grow: 2, life: 1.35, alpha: .24 * fade,
-      });
-    }
-    for (let i = 0; i < count; i++) {
-      const p = phases[i], a = p + t * (3 + i % 5 * .65), h = (i / count + t * .38) % 1;
-      const r = .22 + 1.35 * h + .23 * sin(p + t);
-      const lx = cx + r * cos(a) - direction * h, lz = cz + r * sin(a);
-      pose.position.set(lx, height(lx, lz) + .12 + h * 2.8 * fade, lz);
-      pose.rotation.set(a * 2, a, p + t * 7);
-      pose.scale.setScalar(fade * sin(h * PI) * (1 + .35 * cos(p)));
-      draw(leaves, i);
-    }
-  }
-
-  function swarm(t, fade) {
-    pose.quaternion.copy(camera.quaternion);
-    for (let i = 0; i < count; i++) {
-      const p = phases[i], a = p + direction * t * .32, r = 1.6 + i % 8 * .34;
-      const lx = x + cos(a) * r + .38 * sin(i + t), lz = z + sin(a) * r * .8;
-      pose.position.set(lx, height(lx, lz) + .85 + .48 * sin(i + t * 1.3) + t * .09, lz);
-      pose.scale.setScalar(fade * (.5 + .32 * sin(p + t * (1.8 + i % 4))));
-      draw(lights, i);
-    }
-  }
-
   return {
     start,
-    get active() { return kind; },
+    get active() { return active; },
     update(dt, me, night, busy) {
-      if (!kind) {
-        if (busy || (wait -= dt) > 0) return;
-        const main = night > .55 ? 'lights' : 'crows';
-        start(last === main || (last && random() < .28) ? 'gust' : main, me);
+      if (!active) {
+        if (busy || night > .55 || (wait -= dt) > 0) return;
+        start(me);
       }
       elapsed += dt;
-      // Leaves and lights keep the traveller company instead of staying where they began.
-      if (kind !== 'crows') { x += me.vx * dt * .75; z += me.vz * dt * .75; }
-      const left = duration[kind] - elapsed;
-      if (left <= 0) return hide();
-      const fade = smooth(0, 1.4, Math.min(elapsed, left));
-      if (kind === 'crows') flock(elapsed);
-      if (kind === 'gust') vortex(elapsed, fade);
-      if (kind === 'lights') swarm(elapsed, fade);
-      for (const mesh of groups[kind]) {
-        mesh.visible = true;
-        mesh.instanceMatrix.needsUpdate = true;
+      active = elapsed < duration;
+      if (active) flock(elapsed);
+      for (const mesh of flockMeshes) {
+        mesh.visible = active;
+        if (active) mesh.instanceMatrix.needsUpdate = true;
       }
     },
   };

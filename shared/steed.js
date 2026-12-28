@@ -1,6 +1,7 @@
 // The horse as somebody, not something. The rider commands, the horse carries it out in its own way:
 // it steps round trunks and walls, jumps what is low, tires, and is afraid. The rider's word comes first: it goes where it is
 // told, at once, and stops when the reins are let go. Its own will shows only where that word leaves room.
+import { SNEAK_SPEED } from './stealth.js';
 import { HORSE, drive, jumpMount } from './move.js';
 import { clearWay } from './nav.js';
 import { clamp, collide } from './world.js';
@@ -125,6 +126,7 @@ export function rideSteed(h, m, cmd, sense, dt, say = () => {}) {
     if (m.blocked < Infinity) goal = Math.min(goal, Math.max(1.2, m.blocked * 2.1));
     way += m.veer;
   }
+  if (cmd.sneaking) goal = asked ? Math.min(goal, SNEAK_SPEED) : 0;
   drive(h, way, goal, m.gait === SPUR ? 1.35 : 1, dt, true);
 }
 

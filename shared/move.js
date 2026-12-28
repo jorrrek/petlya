@@ -1,3 +1,4 @@
+import { SNEAK_SPEED } from './stealth.js';
 // How bodies move. Pure functions with no drawing, so they can be tested and tuned on their own.
 // Angles: 0 looks along +z, growing towards +x, the same as rotation.y in Three.js.
 import { clamp, collide, smooth } from './world.js';
@@ -8,7 +9,7 @@ export const HORSE = { trot: 6.5, gallop: 13, spur: 16.5, accel: 9, brake: 19, c
 export const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 const toward = (v, goal, step) => (v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step));
 
-export const newFoot = (x, z) => ({ x, z, vx: 0, vz: 0, face: 0, roll: 0, rest: 0, rx: 0, rz: 0, far: 1 });
+export const newFoot = (x, z) => ({ x, z, sneaking: false, vx: 0, vz: 0, face: 0, roll: 0, rest: 0, rx: 0, rz: 0, far: 1 });
 export const newHorse = (x, z) => ({ x, z, face: 0, v: 0, lean: 0, skid: false, jump: 0, recovery: 0 });
 
 /** Starts a roll towards the stick, or straight ahead if the stick is idle. A tired one is shorter and ends in a stumble. */
@@ -38,6 +39,7 @@ export function stepFoot(p, ix, iz, dt, { walk = 1, face = null, turn = FOOT.tur
   } else {
     p.rest = Math.max(0, p.rest - dt);
     if (p.rest > 0 && p.far < 1) walk *= 0.45;
+    if (p.sneaking) walk = Math.min(walk, SNEAK_SPEED / FOOT.speed);
     // Keeping one's eyes on somebody costs speed: a little sideways, a lot backwards.
     if (face !== null) walk *= 1 - 0.45 * smooth(0.6, 2.4, Math.abs(wrap(Math.atan2(ix, iz) - face)));
     const len = Math.hypot(ix, iz), m = Math.min(1, len), k = m > 0.12 ? (FOOT.speed * walk * m) / len : 0;
@@ -73,9 +75,10 @@ export function mountAir(h) {
  * A horse has weight: it wins speed slowly, turns wide at a gallop, and when asked to
  * turn back it digs in and skids before it comes round.
  */
-export function stepHorse(h, ix, iz, spur, dt) {
+export function stepHorse(h, ix, iz, spur, dt, sneaking = false) {
   const m = Math.min(1, Math.hypot(ix, iz));
-  if (m > 0.12) drive(h, Math.atan2(ix, iz), spur ? HORSE.spur : m > 0.6 ? HORSE.gallop : HORSE.trot * (m / 0.6), spur ? 1.35 : 1, dt);
+  if (sneaking && m > .12) drive(h, Math.atan2(ix, iz), SNEAK_SPEED * m, 1, dt);
+  else if (m > 0.12) drive(h, Math.atan2(ix, iz), spur ? HORSE.spur : m > 0.6 ? HORSE.gallop : HORSE.trot * (m / 0.6), spur ? 1.35 : 1, dt);
   else drive(h, null, 0, 1, dt);
 }
 

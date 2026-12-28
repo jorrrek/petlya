@@ -2,14 +2,14 @@ import { TEAM_RANGE } from '../../shared/team.js';
 import { button, el, menuHead, opened, register } from './menu.js';
 import './roster.css';
 
-export function createRoster(root, net, player, blocked, map, ui) {
+export function createRoster(root, net, duel, player, blocked, map, ui) {
   const panel = el('section', 'menu roster'), prompt = el('div', 'team-invite', root);
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Отряд');
   prompt.hidden = panel.hidden = true;
   const head = menuHead(panel, 'team', () => close());
   const body = el('div', 'menu-body roster-body', panel);
-  el('p', 'roster-how', body, `Отряд виден на карте, и союзники могут поднять тебя с земли. Позвать можно того, кто стоит в ${TEAM_RANGE} м от тебя.`);
+  el('p', 'roster-how', body, `Отряд виден на карте, и союзники могут поднять тебя с земли. Позвать можно того, кто стоит в ${TEAM_RANGE} м от тебя. Дружеская дуэль доступна в пределах 30 м вне Проклятых земель.`);
   const rows = el('div', 'rows', body);
   root.append(panel);
   const leave = button('act danger', el('footer', '', body), 'Выйти из отряда', () => net.send({ t: 'team', action: 'leave' }));
@@ -33,7 +33,7 @@ export function createRoster(root, net, player, blocked, map, ui) {
   const ASKS = { invite: 'Позвать', accept: 'Принять', cancel: 'Отменить' };
 
   function draw() {
-    const list = Array.from(net.others.values(), (o) => ({ id: o.id, name: o.name, ...reach(o) }));
+    const list = Array.from(net.others.values(), (o) => ({ id: o.id, name: o.name, challenge: duel.canInvite(o), ...reach(o) }));
     refresh = performance.now() + 450;
     const key = JSON.stringify([list, team.allies.length, name]);
     if (key === drawn) return;
@@ -50,6 +50,7 @@ export function createRoster(root, net, player, blocked, map, ui) {
     row(name, 'это ты', 'self');
     for (const other of list) {
       const node = row(other.name, other.note, other.ally ? 'ally' : '');
+      if (other.challenge) button('act', node, 'Дуэль', () => { close(); duel.invite(other.id); });
       if (other.ask) button('act', node, ASKS[other.ask], () => net.send({ t: 'team', action: other.ask, id: other.id }));
     }
     if (!list.length) el('p', 'roster-empty', rows, 'Кроме тебя здесь никого. Позови друга открыть игру, и он появится в этом списке.');

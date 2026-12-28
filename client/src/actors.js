@@ -5,6 +5,8 @@ import { HORSE, mountAir, wrap } from '../../shared/move.js';
 import { BODY_MOVES, JOINED, MOVES, clipTime } from '../../shared/moves.js';
 import { clamp, smooth } from '../../shared/world.js';
 import { half, join } from './clips.js';
+import { ragdoll } from './ragdoll.js';
+import { panther } from './panther.js';
 import { raccoon } from './raccoon.js';
 import { noir } from './look.js';
 
@@ -198,11 +200,19 @@ export class Person {
     this.anim.add('Hit_Knockback', (t) => (t < time - GET_UP ? 0.1 + 0.73 * Math.min(1, t / 0.5) : null), { fade: 0.04, out: 0.12 });
     this.dazed = time - GET_UP;
   }
-  fall() { this.stop(); this.fallen = this.anim.add('Death01', stay(0.05, 2.35, 1.35), { fade: 0.07, keep: true }); }
+  fall(ground) {
+    this.stop();
+    this.fallen = true;
+    this.floor = ground;
+  }
   rise(time) { this.stand(); this.play('LayToIdle', 0, 1.5, time, { fade: 0.001, out: 0.25 }); }
-  stand() { if (this.fallen) { this.fallen.keep = false; this.fallen.leaving = true; this.fallen = null; } }
+  stand() {
+    this.doll?.restore();
+    this.doll = this.fallen = this.impact = null;
+  }
   /** A blow is felt at once, before anybody has decided what it did. */
   shove(dx, dz, power, flash = 0.5 + power * 0.06) {
+    this.impact = { dx, dz, power };
     // Into the body's own frame.
     const a = this.group.rotation.y, s = Math.sin(a), c = Math.cos(a);
     this.leanV.x += (dx * c - dz * s) * power;
@@ -216,7 +226,13 @@ export class Person {
    * speed along `heading` (world angle) while the body looks at `face`.
    * aim: 0..1 how much the arms point the gun. twist: extra turn of the torso, for riders.
    */
-  update(dt, { speed = 0, heading = null, face = 0, aim = 0, twist = 0 } = {}) {
+  update(dt, { speed = 0, heading = null, face = 0, aim = 0, twist = 0, sneaking = false } = {}) {
+    if (this.fallen) {
+      this.doll ??= ragdoll(this, this.floor, this.impact);
+      this.doll.update(dt);
+      this.material.emissive.setScalar(0);
+      return;
+    }
     const { base } = this.anim, { idle, walk, jog, sprint } = this.names, ride = this.saddled, foot = 1 - ride, size = this.scale;
     // Legs go where the body goes: hips turn up to a right angle, beyond that the feet walk backwards.
     let turn = heading === null || speed < 0.4 || this.fallen ? 0 : wrap(heading - face);
@@ -232,10 +248,20 @@ export class Person {
     if (sprint !== jog) rate(sprint, pace / 6.6, 0.7);
     const gaits = { Driving_Loop: ride };
     const give = (name, k) => (gaits[name] = (gaits[name] ?? 0) + k * foot);
-    give(idle, still);
-    give(walk, (1 - still) * (1 - run));
-    give(jog, (1 - still) * run * (1 - fast));
-    give(sprint, (1 - still) * run * fast);
+    if (sneaking) {
+      if (!base.Crouch_Idle_Loop) {
+        this.anim.gait('Crouch_Idle_Loop');
+        this.anim.gait('Crouch_Fwd_Loop');
+      }
+      rate('Crouch_Fwd_Loop', pace / 1.65, .5);
+      give('Crouch_Idle_Loop', still);
+      give('Crouch_Fwd_Loop', 1 - still);
+    } else {
+      give(idle, still);
+      give(walk, (1 - still) * (1 - run));
+      give(jog, (1 - still) * run * (1 - fast));
+      give(sprint, (1 - still) * run * fast);
+    }
 
     this.aiming += (aim - this.aiming) * ease(aim > this.aiming ? 30 : 9, dt);
     if (this.aiming > 0.02 && !this.gunpoint) this.gunpoint = this.anim.add('Pistol_Aim_Neutral', () => 0.1, { fade: 0.05, out: 0.2, legs: 0 });
@@ -384,12 +410,12 @@ export class Horse {
   }
 
   select(kind) {
-    if (kind === 'raccoon' && !this.pet) {
-      this.pet = raccoon();
-      this.group.add(this.pet.group);
-    }
-    this.horse.visible = kind !== 'raccoon';
-    if (this.pet) this.pet.group.visible = !this.horse.visible;
+    if (this.kind === kind) return;
+    this.kind = kind;
+    if (this.pet) this.group.remove(this.pet.group);
+    this.pet = kind === 'panther' ? panther() : kind === 'raccoon' ? raccoon() : null;
+    if (this.pet) this.group.add(this.pet.group);
+    this.horse.visible = !this.pet;
   }
 
   seat(out) { return this.horse.visible ? this.bones.Torso2.getWorldPosition(out) : this.pet.seat(out); }

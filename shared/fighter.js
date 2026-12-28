@@ -157,7 +157,7 @@ function fire(f, me, intent, targets, { aimed = false }, emit) {
   if (!load) { f.act = null; return; }
   const g = GUNS[f.build.gun.type], drawn = f.draw > 0, { best, face } = gunTarget(f, me, intent, targets, g.range);
   const sharp = aimed || f.sharp > 0, { hot } = load, el = f.build.gun.el ?? null, through = !!g.pierce || !!f.traits.rules.back;
-  const a = face + (sharp || g.cone ? 0 : (g.auto ? 4 : 1.2) * RAD * Math.sin(f.shots = (f.shots ?? 0) + 2.4));
+  const a = face + (sharp || g.cone || intent.precise ? 0 : (g.auto ? 4 : 1.2) * RAD * Math.sin(f.shots = (f.shots ?? 0) + 2.4));
   const dx = Math.sin(a), dz = Math.cos(a);
   f.target = best?.id ?? f.target;
   f.sharp = f.draw = 0;
@@ -328,10 +328,11 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
     if (f.t >= HEAL.time) f.act = null;
   } else if (f.hand === 'gun') {
     stepGun(f, me, intent, targets, dt, ride, emit);
-    if (f.act === 'raise' || f.act === 'aim' || f.act === 'shot' || f.ready > 0) {
+    if (intent.precise || f.act === 'raise' || f.act === 'aim' || f.act === 'shot' || f.ready > 0) {
       const g = GUNS[f.build.gun.type], { face: to } = gunTarget(f, me, intent, targets, g.range);
       walk = !f.act || (f.act === 'aim' && knot(f, 'stroll')) ? 1 : g.walk * (f.act === 'aim' ? 0.55 : 1);
-      if (f.act || targets.length) { face = to; turn = 24; }
+      if (intent.precise) walk = Math.min(walk, .52);
+      if (intent.precise || f.act || targets.length) { face = to; turn = 24; }
     }
   }
   if (ride) { if (face !== null) me.face = face; return; }

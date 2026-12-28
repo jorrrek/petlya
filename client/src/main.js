@@ -11,6 +11,8 @@ import { DAY_LENGTH, PLACES, clamp, nightness, placeAt, smooth } from '../../sha
 import { Horse } from './actors.js';
 import { Air, Mist, Motes } from './air.js';
 import { createAmbient } from './ambient.js';
+import { createStealthMeter } from './stealth.js';
+import { createDuel } from './duel.js';
 import { createRoster } from './roster.js';
 import { createAudio } from './audio.js';
 import { createAuras } from './auras.js';
@@ -129,7 +131,7 @@ const foes = new Foes({
   unbar: (id) => ui.dropFoe(id),
 });
 const auras = createAuras({ scene, ground: height, fx, phone }), wonders = createWonders({ fx, auras, audio, height, ear, foes, shake, net: { deed: (...d) => net.deed(...d) } });
-const ambient = createAmbient({ scene, height, motes, phone, audio, camera: eye.camera });
+const ambient = createAmbient({ scene, height, phone, audio });
 /** Somebody rang the bell on the hill. */
 const knell = () => { bell.ring(); (audio.knell ?? audio.bell)(ear(bell.group.position.x, bell.group.position.z)); };
 const noose = (id) => (foes.boss?.boss.hung === id ? foes.boss.boss.neck : null);
@@ -170,6 +172,7 @@ const NEWS = {
       if (mine && m.heal) player.heal(m.heal);
     }
     if (m.pin) fx.slam({ x: f.x, z: f.z, power: 0.4 });
+    if (m.ambush && mine) ui.say('Удар из тени · урон ×' + m.ambush);
     if (m.broke && mine) eye.punch(0.5);
   },
   dead(f, m) {
@@ -185,10 +188,11 @@ let player = null, loot = null;
 const early = []; // word about things that came before there was anybody to own them
 const net = createNet(who, {
   hello(m, again) {
+    duel.enable(m.duels);
     roster.join(m.name);
     if (again && loot) return loot.market.access(m);
     loot = createLoot({ folk, mountGame: { horse, input, eye, ambient, access: m, player: () => player }, scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
-    player = createPlayer({ mates: () => roster.friends(), allied: (id) => roster.allied(id), perks: () => tree.perks, crowd, knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
+    player = createPlayer({ map, duel, mates: () => roster.friends(), allied: (id) => roster.allied(id), perks: () => tree.perks, crowd, knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
     player.enter(m.s);
     for (const o of early.splice(0)) loot.hear(o);
     lights();
@@ -201,6 +205,7 @@ const net = createNet(who, {
   gear: (m) => crowd.gear(m.id, m.build),
   other(m) {
     if (m.t === 'team') return roster.team(m);
+    if (m.t === 'duel') return duel.hear(m);
     if (m.t === 'chat' || m.t === 'chatSlow') return chat.receive(m);
     if (m.t === 'growth') return grow(m);
     if (m.t === 'pool') return void (pool = m.n);
@@ -213,12 +218,14 @@ const net = createNet(who, {
   news(m) { const f = foes.get(m.f); if (f?.track.length) NEWS[m.t]?.(f, m); },
   boss(b) { foes.get(b.id)?.boss?.tell(b); },
   link(state) {
-    if (state !== 'ok') { foes.clear(); chat.clearSpeech(); }
+    if (state !== 'ok') { foes.clear(); chat.clearSpeech(); duel.clear(); }
     ui.status({ ok: null, lost: 'Связь потеряна. Возвращаюсь…', full: 'Округ переполнен.', elsewhere: 'Ты вошёл с другого устройства.', saveError: 'Не удалось загрузить сохранение. Попробуй зайти позже.' }[state]);
   },
 });
 
-const roster = createRoster(document.getElementById('ui'), net, () => player, () => map.isOpen || loot?.bag.isOpen || loot?.store.isOpen || tree.isOpen, map, ui);
+const stealthMeter = createStealthMeter(document.getElementById('ui'), net);
+const duel = createDuel(document.getElementById('ui'), net, ui, () => player, crowd, audio);
+const roster = createRoster(document.getElementById('ui'), net, duel, () => player, () => map.isOpen || loot?.bag.isOpen || loot?.store.isOpen || tree.isOpen, map, ui);
 const tree = createTree(document.getElementById('ui'), net, { audio, blocked: () => !player || map.isOpen || loot.bag.isOpen || loot.store.isOpen, atFire: () => Math.hypot(player.me.x - CAMPFIRE.x, player.me.z - CAMPFIRE.z) < 8 });
 let pool = null;
 const compass = createCompass(document.getElementById('ui'), { phone, onOpen: () => player && map.open() });
@@ -288,9 +295,12 @@ function frame(now) {
   ui.boss(giant?.boss.awake && !giant.dead && Math.hypot(giant.x - me.x, giant.z - me.z) < 45 ? giant.boss.card() : null);
   bell.update(dt);
   eye.reveal(player.hero.group.position);
+  player.drawSight();
   loot.market.update(dt);
   chat.update();
+  duel.update();
   roster.update();
+  stealthMeter(me.sneaking && !map.isOpen && !loot.bag.isOpen);
 
   if (night > 0.5 !== wasNight) { if (night > 0.5 && wasNight !== null) audio.bell(); wasNight = night > 0.5; }
   feet.set(me.x, me.z, player.riding ? Math.abs(player.steed.v) : Math.hypot(me.vx, me.vz), player.riding ? 1.9 : 1.1);
@@ -320,7 +330,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.ta
 function begin() {
   last = performance.now() / 1000;
   renderer.setAnimationLoop(frame);
-  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   ПКМ парировать   Q клинок / ствол   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   G монета   T рядом   Shift+T всем');
+  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Ctrl / X скрытность   C парирование   Q клинок / ствол   ПКМ парирование / прицел   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   G монета   T рядом   Shift+T всем');
   setTimeout(() => ui.hint(null), 16000);
   if (location.hash === '#dev') window.game = { ambient, loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }
