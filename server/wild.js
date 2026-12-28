@@ -8,7 +8,7 @@ import { CURSED_Z, DAY_LENGTH, EDGE, PLACES, clamp, nightness } from '../shared/
 const NEAR = 85, HIDDEN = 40, FAR = 125; // appears inside NEAR but never closer than HIDDEN; forgotten beyond FAR
 const REST = [240, 380]; // seconds until a cleared place is taken again
 const QUIET = [9, 22], HUNT = [100, 170]; // seconds alone before somebody comes along; between two hunts after a marked one
-const BOSS_REST = 180; // seconds after his death
+const BOSS_REST = 180; // seconds from his death until he stands on the hill again, by day or by night
 const pick = (r, [a, b]) => a + Math.floor(r() * (b - a + 1));
 
 /** Who comes in a group of this kind. Bandits are mostly gunmen with somebody who prefers the blade. */
@@ -30,12 +30,11 @@ export class Wild {
     ].map((s) => ({ ...s, pack: null, free: 0 }));
     this.boss = null;
     this.bossAt = 0; // when the hill may be taken again
-    realm.reset = () => this.forget(20);
   }
 
   // ---------- the hill ----------
 
-  /** At night he is there by himself. The bell brings him at any hour: true if he heard it. */
+  /** He is there by himself whenever somebody comes near. The bell calls him from afar: true if he heard it. */
   call() {
     if (this.boss || this.realm.now < this.bossAt) return false;
     // He comes on foot out of the dark, from the side where nobody is.
@@ -44,16 +43,12 @@ export class Wild {
     this.boss = this.realm.spawn('hangman', clamp(HILL.x + Math.sin(a) * far, -EDGE + 6, EDGE - 6), clamp(HILL.z + Math.cos(a) * far, -EDGE + 6, EDGE - 6));
     return true;
   }
-  forget(rest) {
-    if (this.boss) this.realm.remove(this.boss);
-    this.boss = null;
-    this.bossAt = this.realm.now + rest;
-  }
-  hill(gap, night) {
+  /** Whole seconds until he can be met again. */
+  get bossIn() { return Math.max(0, Math.ceil(this.bossAt - this.realm.now)); }
+  hill(gap) {
     const b = this.boss;
-    if (!b) { if (night && gap(HILL) < 110) this.call(); return; }
-    if (b.act === ACT.dead) { this.boss = null; this.bossAt = this.realm.now + BOSS_REST; return; }
-    if (!b.mind.ready && gap(b) > 120) this.forget(0);
+    if (!b) { if (gap(HILL) < 110) this.call(); return; }
+    if (b.act === ACT.dead) { this.boss = null; this.bossAt = this.realm.now + BOSS_REST; } // nothing else takes him away
   }
 
   step(dt, clock) {
@@ -61,7 +56,7 @@ export class Wild {
     this.wait = 0.5;
     const people = [...this.realm.players.values()], night = nightness((clock / DAY_LENGTH) % 1) > 0.5;
     const gap = (p) => people.reduce((d, o) => Math.min(d, Math.hypot(o.x - p.x, o.z - p.z)), Infinity);
-    this.hill(gap, night);
+    this.hill(gap);
     for (const p of people) this.company(p, people, night);
     this.spots = this.spots.filter((s) => !s.passing || s.pack);
     for (const s of this.spots) {

@@ -24,7 +24,7 @@ export class Market {
   mount(p, kind) {
     p.own.mount = kind;
     this.loot.all({ t: 'mountKind', id: p.id, kind });
-    this.loot.tell(p, kind === 'panther' ? 'Пантера с тобой. Нажми C или кнопку с глазом, чтобы красться в седле.' : kind === 'raccoon' ? 'Полоскун твой. «Хватка» собирает монеты и ресурсы вокруг.' : 'Конь снова с тобой.');
+    this.loot.tell(p, kind === 'panther' ? 'Пантера с тобой. Нажми X или кнопку с глазом, чтобы красться в седле.' : kind === 'raccoon' ? 'Полоскун твой. «Хватка» собирает монеты и ресурсы вокруг.' : 'Конь снова с тобой.');
   }
 
   hear(p, m, now = Date.now()) {

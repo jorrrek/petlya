@@ -1,9 +1,9 @@
 // Your own body: turns presses into the rules of fighter.js, and what the rules say into picture, sound and news for the others.
 import * as THREE from 'three';
-import { BLADES, GUNS, HEAL, QUICK } from '../../shared/arsenal.js';
+import { BLADES, GUNS, HEAL } from '../../shared/arsenal.js';
 import { Danger } from '../../shared/danger.js';
 import { createSight } from './sight.js';
-import { killed, pace } from '../../shared/charms.js';
+import { killed } from '../../shared/charms.js';
 import { MERCY } from '../../shared/mercy.js';
 import { ceiling, dress, hangUp, letDown, newFighter, raised, reacted, stepFighter, takeBlow } from '../../shared/fighter.js';
 import { BELL, partHit } from '../../shared/hangman.js';
@@ -50,10 +50,7 @@ export function createPlayer(game) {
     },
     held(e) { hero.hold(e.move); },
     charge(e) { hero.hold(e.move); game.net.deed('charge', e.move); },
-    load(e) { for (let i = 0; i < Math.min(e.n, 6); i++) after(0.05 + i * 0.07, () => audio.load({ near: e.hot ? 1 : 0.45 })); },
-    reload({ time }) { hero.play('Pistol_Reload', 0, 1.67, time, { fade: 0.12, legs: 0 }); audio.draw(); game.net.deed('reload', time); },
-    snap() { hero.play('Pistol_Reload', 1.4, 1.67, 0.12, { fade: 0.04, out: 0.1, legs: 0 }); audio.sharp(); audio.draw(); eye.punch(0.8); },
-    fumble() { audio.thud({ near: 0.4 }); },
+    load(e) { for (let i = 0; i < Math.min(e.n, 6); i++) after(0.05 + i * 0.07, () => audio.load({ near: 1 })); },
     hit(e) {
       if (e.foe.rival) return duel(e);
       if (e.foe.duel) return game.duel.strike(e);
@@ -147,7 +144,13 @@ export function createPlayer(game) {
       eye.kick(e.dx, e.dz, 0.16);
       eye.punch(1);
       hero.shove(e.dx, e.dz, 5, 0.6);
+      if (!e.met) return;
+      hero.stop();
+      game.net.deed('lower');
+      const foe = e.shot ? null : foes.all.get(e.foe);
+      if (foe) { foe.body.shove(-e.dx, -e.dz, 7); game.net.send({ t: 'hit', f: foe.id, h: { by: 'blade', parry: true }, dx: -e.dx, dz: -e.dz, p: foe.boss ? 'arm' : null }); }
     },
+    lower() { hero.stop(); game.net.deed('lower'); },
     slide({ dx, dz }) { hero.slide(SKILLS.pistols.dash); audio.roll(); motes.dust(me.x, height(me.x, me.z), me.z, -dx * 2, -dz * 2, 0.8, game.dust); game.net.deed('slide'); },
     kicked() { hero.thrown(); eye.shake(0.45); game.net.deed('kicked'); },
     throw({ dx, dz, far }) { spin = 0; audio.swing({ type: 'axe', heavy: 0.7 }); game.net.deed('throw', dx, dz, far); },
@@ -317,11 +320,12 @@ export function createPlayer(game) {
     input.setJump(mounted);
     if (mounted && roll && !down && f.act !== 'hurt' && f.act !== 'hung') { if (jumpMount(steed)) me.sneaking = false; }
     const thumbAim = input.touch && input.attack.held && input.attack.dragging && f.hand === 'gun';
-    const precise = (!!input.aim.right || thumbAim) && !game.map.isOpen && !game.loot.bag.isOpen;
-    const raise = input.take('sights') && precise && f.hand === 'blade';
+    const blocked = game.map.isOpen || game.loot.bag.isOpen || game.loot.store.isOpen;
+    const precise = f.hand === 'gun' && (input.aim.right || thumbAim) && !blocked;
+    const secondary = input.take('secondary') && !blocked;
     const intent = {
       x, z, aim, precise, loose: input.touch, held: input.attack.held, attack: input.take('attack'),
-      roll: mode === 'foot' && roll, swap: input.take('swap') || raise, heal: input.take('heal'), skill1: input.take('skill1'), skill2: input.take('skill2'),
+      roll: mode === 'foot' && roll, parry: input.take('parry') || (secondary && f.hand === 'blade'), swap: input.take('swap'), heal: input.take('heal'), skill1: input.take('skill1'), skill2: input.take('skill2'),
     };
     if (mode === 'foot') {
       stepFighter(f, me, intent, targets, dt, emit);
@@ -450,7 +454,7 @@ export function createPlayer(game) {
       hero.update(flow, { aim: pointed, twist: clamp(wrap(me.face - steed.face), -2.1, 2.1) });
       hero.sit(horse, mode === 'mounting' ? Math.min(1, mounting) : 1, leap);
     }
-    gear.support(f.act !== 'heal' && f.act !== 'reload' && f.act !== 'hurt' && f.act !== 'down' && me.roll <= 0 && mode === 'foot');
+    gear.support(f.act !== 'heal' && f.act !== 'hurt' && f.act !== 'down' && me.roll <= 0 && mode === 'foot');
 
     if (edge && (edge.t += flow) > edge.from) {
       trail ??= fx.trail({ element: f.build.blade.el ?? 'plain', width: edge.wide });
@@ -499,7 +503,7 @@ export function createPlayer(game) {
     me, steed, hero, fighter: f, danger,
     get mode() { return mode; },
     drawSight() {
-      sight(f, me, () => game.duel.targets([...foes.targets(), ...rivals()]), !game.map.isOpen && !game.loot.bag.isOpen && f.hp > 0 && me.roll <= 0);
+      sight(f, me, () => game.duel.targets([...foes.targets(), ...rivals()]), !game.map.isOpen && !game.loot.bag.isOpen && !game.loot.store.isOpen && f.hp > 0 && me.roll <= 0);
     },
     meetMount(den, bought) {
       if (mode !== 'foot' || f.hp <= 0 || Math.hypot(me.x - den.x, me.z - den.z) > HORSE.reach) return;
@@ -521,7 +525,7 @@ export function createPlayer(game) {
       [me.x, me.z] = s;
       if (mode !== 'foot') [steed.x, steed.z] = s;
     },
-    state: () => [me.x, me.z, me.face, f.act === 'down' ? 1 : f.act === 'hung' ? 4 : f.act === 'charge' ? 2 : f.act === 'aim' || f.ready > 0 || input.aim.right ? 3 : 0, steed.x, steed.z, steed.face, steed.v, mode === 'foot' ? 0 : 1, me.vx, me.vz, f.hp, f.scar, f.hand === 'gun' ? 1 : 0, steed.jump, ...(me.sneaking ? [1] : [])],
+    state: () => [me.x, me.z, me.face, f.act === 'down' ? 1 : f.act === 'hung' ? 4 : f.act === 'charge' ? 2 : f.act === 'aim' || f.ready > 0 || (f.hand === 'gun' && input.aim.right) ? 3 : 0, steed.x, steed.z, steed.face, steed.v, mode === 'foot' ? 0 : 1, me.vx, me.vz, f.hp, f.scar, f.hand === 'gun' ? 1 : 0, steed.jump, ...(me.sneaking ? [1] : [])],
     /** New weapons in the hands. Rounds that no longer fit are lost. */
     equip(build) {
       gear.dispose();
@@ -561,7 +565,6 @@ export function createPlayer(game) {
       }));
       ui.hand(f.hand, { blade: f.build.blade, gun: f.build.gun });
       ui.magazine({ type: f.build.gun.type, rounds: Array.from({ length: room }, (_, i) => f.drum[i] ?? null), el: f.build.gun.el, name: GUN_NAMES[f.build.gun.type] });
-      ui.reload(f.act === 'reload' ? f.t * pace(f, 'gun') / GUNS[f.build.gun.type].reload : null, QUICK, f.tried);
       const low = clamp((38 - f.hp) / 38, 0, 1);
       ui.low(f.act === 'down' ? 1 : low * 0.8);
       if (f.act !== 'down') audio.heart(low);

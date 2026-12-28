@@ -96,7 +96,7 @@ function ghostBar(className, parent) {
   return bar;
 }
 
-// Every gun shows its rounds the way it keeps them. A hot round glows with the element of the gun.
+// Every gun shows its rounds the way it keeps them. A round glows with the element of the gun.
 function round(root, at, r, kind, el) {
   svg('circle', { ...at, r, class: 'chamber' }, root);
   if (!kind) return;
@@ -138,10 +138,6 @@ const MAGAZINES = {
     for (let i = 1; i < rounds.length; i++) round(root, { cx: 27, cy: 22 - (i - 1) * 19 }, 7, rounds[i], el);
   },
 };
-const arc = (from, to, r) => {
-  const at = (u) => { const a = u * Math.PI * 2 - Math.PI / 2; return `${(Math.cos(a) * r).toFixed(2)} ${(Math.sin(a) * r).toFixed(2)}`; };
-  return `M${at(from)}A${r} ${r} 0 ${to - from > 0.5 ? 1 : 0} 1 ${at(to)}`;
-};
 
 export function createUI() {
   const root = document.getElementById('ui');
@@ -167,9 +163,7 @@ export function createUI() {
 
   const gunBox = el('div', 'gun', hud);
   const drum = svg('svg', { viewBox: '-52 -52 104 104', 'aria-hidden': 'true' }, gunBox);
-  const rounds = svg('g', {}, drum), clock = svg('g', { class: 'reload' }, drum);
-  svg('circle', { r: 47, class: 'reload-way' }, clock);
-  const luckyArc = svg('path', { class: 'reload-luck' }, clock), handArc = svg('path', { class: 'reload-hand' }, clock);
+  const rounds = svg('g', {}, drum);
   const gunLine = el('div', 'gun-line', gunBox);
   const heldIcon = el('span', 'held', gunLine);
   const gunCount = el('b', 'gun-count', gunLine);
@@ -375,7 +369,7 @@ export function createUI() {
       scarBar.style.transform = `scaleX(${dead})`;
     },
 
-    /** What the gun holds: { type, rounds: 'hot' | 'cold' | null for every place, el, name }. */
+    /** What the gun holds: { type, rounds: 'hot' | null for every place, el, name }. */
     magazine({ type, rounds: list, el: element, name }) {
       const key = JSON.stringify([type, list, element, name]);
       if (key === shownRounds) return;
@@ -386,22 +380,8 @@ export function createUI() {
       const left = list.filter(Boolean).length;
       gunCount.textContent = `${left}/${list.length}`;
       gunCount.classList.toggle('empty', left === 0);
+      setText(gunCall, left === 0 ? 'Патроны даёт клинок' : '');
       setText(gunName, name);
-    },
-    /** The way of a reload, 0 to 1, with the moment worth pressing; null when nothing is being loaded. */
-    reload(u, [from, to] = [0, 0], tried = false) {
-      const at = u === null ? null : Math.round(unit(u) * 100) / 100;
-      changed(clock, at === null ? '' : `${at}|${tried}`, () => {
-        gunBox.classList.toggle('loading-gun', at !== null);
-        const now = at !== null && !tried && at >= from && at <= to;
-        gunCall.textContent = at === null ? '' : now ? 'Жми удар!' : 'Перезарядка';
-        gunCall.classList.toggle('now', now);
-        if (at === null) return;
-        clock.classList.toggle('missed', tried);
-        clock.classList.toggle('now', now);
-        luckyArc.setAttribute('d', arc(from, to, 47));
-        handArc.setAttribute('d', arc(0, Math.min(0.999, Math.max(0.01, at)), 47));
-      });
     },
 
     fade(on) {

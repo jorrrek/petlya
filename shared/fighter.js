@@ -1,30 +1,31 @@
 // How a hero fights: one state machine for the player's own body and for the test bots.
 // It never draws or sends anything. It changes the fighter and the feet, and tells what happened through `emit`.
-import { BLADES, CHARGE, GUNS, HEAL, QUICK, SWAP } from './arsenal.js';
+import { BLADES, CHARGE, GUNS, HEAL, SWAP } from './arsenal.js';
 import { canShoot, charmed, pace, pounceOf, putOff, spend, stepCharms, traitsOf } from './charms.js';
-import { angleTo, bladeTarget, bodyOf, gunTarget, heat, lineOfFire, loadRounds, slipIn, within } from './hands.js';
+import { angleTo, bladeTarget, bodyOf, gunTarget, lineOfFire, loadRounds, within } from './hands.js';
 import { FOOT, glide, startRoll, stepFoot, wrap } from './move.js';
 import { parry, startSkill, stepFlying, stepSkill } from './skills.js';
 import { clamp } from './world.js';
 
 const RAD = Math.PI / 180;
-const BUFFER = { attack: 0.24, swap: 0.24, roll: 0.22, heal: 0.15, skill1: 0.24, skill2: 0.24 }; // how long an early press is remembered
+const BUFFER = { attack: 0.24, swap: 0.24, roll: 0.22, parry: 0.12, heal: 0.15, skill1: 0.24, skill2: 0.24 }; // how long an early press is remembered
 const DODGE = { safe: 0.26, tiredSafe: 0.13, sharp: 0.14, breath: 2, regain: 0.55 };
+/** A blow met with the blade in the first `window` seconds glances off and throws its owner off balance. Too early, and one stands open until `time`, and waits. */
+export const PARRY = { window: 0.24, time: 0.48, wait: 0.35, walk: 0.4, wide: 1.9 };
 const TAP = 0.12; // a press on a gun longer than this starts careful aiming
 const READY = 1.4; // seconds the gun stays raised after a shot
 const MERCY = 0.8; // nobody can touch you for this long after a heavy blow
 const KNOCK = 0.42;
 const HOLD_LIMIT = 1.6;
-const RELOAD = { wait: 0.9, walk: 0.85, near: 4.2 }; // seconds of peace before rounds slip in by themselves; closer than this a dry gun means the blade
 const LOW = 33; // below this one is near the edge
 const HEAVY = 10; // a scar this deep is a heavy wound
 
 export const newFighter = (build, traits = traitsOf(build)) => ({
-  build, traits, hp: 100, scar: 0, hand: 'blade', drum: Array(traits.drum).fill('cold'), part: 0, fill: 0, quiet: 9, heals: traits.heals, // quiet: seconds since the last shot or swing
+  build, traits, hp: 100, scar: 0, hand: 'blade', drum: [], part: 0, heals: traits.heals, // drum: rounds in the gun, all of them earned with the blade
   act: null, t: 0, // what the hands are doing and for how long
   want: {}, // remembered presses: seconds left
   stop: 0, safe: 0, rolled: 9, breath: DODGE.breath, calm: 99, mercy: 0, // rolled: seconds since the last roll began
-  chain: 0, chainFor: 0, landed: 0, warm: 0, draw: 0, leap: 0, sharp: 0, ready: 0, gap: 0,
+  chain: 0, chainFor: 0, landed: 0, warm: 0, draw: 0, leap: 0, sharp: 0, ready: 0, gap: 0, guard: 0, // guard: seconds before the blade can be raised to parry again
   target: null,
   cool: { blade: 0, gun: 0 }, skill: null, flying: null, // tricks: seconds to wait, the running one, an axe in the air
   // What charms.js keeps: fires on the ground, blows to come back, the raven, free shots, counters.
@@ -34,12 +35,11 @@ export const newFighter = (build, traits = traitsOf(build)) => ({
 const knot = (f, id) => f.traits.perks.has(id);
 const edge = (f) => f.hp < LOW;
 
-/** Other weapons in the same hands. Another gun comes loaded, but only with cold rounds. */
+/** Other weapons in the same hands. Rounds move over to another gun as far as it has room, so changing guns loads nothing. */
 export function dress(f, build, perks = [...f.traits.perks]) {
-  const same = f.build.gun.id === build.gun.id;
   f.build = build;
   f.traits = traitsOf(build, perks);
-  if (same) f.drum.length = Math.min(f.drum.length, f.traits.drum); else f.drum = Array(f.traits.drum).fill('cold');
+  f.drum.length = Math.min(f.drum.length, f.traits.drum);
   f.heals = Math.min(f.heals, f.traits.heals);
   f.raven = null;
   f.free = 0;
@@ -176,26 +176,6 @@ function fire(f, me, intent, targets, { aimed = false }, emit) {
   f.kick = g.kick;
 }
 
-/** Stops to fill the drum. Rounds go in one by one, so whoever is interrupted keeps those; a press in the right moment ends it at once. */
-function startReload(f, emit) {
-  Object.assign(f, { act: 'reload', t: 0, tried: false, had: f.drum.length, steady: false });
-  emit('reload', { time: GUNS[f.build.gun.type].reload / pace(f, 'gun') });
-}
-function stepReload(f, emit) {
-  const time = GUNS[f.build.gun.type].reload / pace(f, 'gun'), u = f.t / time, room = f.traits.drum;
-  if (f.want.attack > 0) {
-    f.want.attack = 0;
-    if (!f.tried) {
-      f.tried = true;
-      if (u >= QUICK[0] && u <= QUICK[1]) { heat(f, room, emit); f.sharp = 2.5; f.act = null; emit('snap', {}); return; }
-      if (u > 0.12) emit('fumble', {});
-    }
-  }
-  const due = Math.min(room, f.had + Math.floor(u * (room - f.had) + 1e-6));
-  if (f.drum.length < due) slipIn(f, due - f.drum.length, emit);
-  if (u >= 1) { slipIn(f, room, emit); f.act = null; }
-}
-
 function stepGun(f, me, intent, targets, dt, ride, emit) {
   const g = GUNS[f.build.gun.type], aiming = knot(f, 'steady') ? g.aim / 1.5 : g.aim;
   if (f.act === 'raise' && f.t >= (f.draw > 0 || f.ready > 0 ? 0 : g.raise)) {
@@ -222,8 +202,8 @@ const stepEmpty = (f, me, intent, dt, ride) => { if (!ride) stepFoot(me, intent.
 
 /**
  * After a kill, a wound or a reaction the world calls killed() of charms.js, takeBlow() and reacted() below.
- * intent: { x, z, attack, held, roll, swap, heal, skill1, skill2, aim: {x, z} | null, loose }
- *   attack, roll, swap, heal, skill1, skill2 are true on the frame of the press; `aim` is a hand-made direction, `loose` means it came from a thumb.
+ * intent: { x, z, attack, held, roll, parry, swap, heal, skill1, skill2, aim: {x, z} | null, loose }
+ *   attack, roll, parry, swap, heal, skill1, skill2 are true on the frame of the press; `aim` is a hand-made direction, `loose` means it came from a thumb.
  * targets: [{ id, x, z, r, face }]. ride: the horse under the hero, or null.
  */
 export function stepFighter(f, me, intent, all, dt, say, ride = null) {
@@ -239,7 +219,7 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
     if (!(f.want.roll > 0 && !ride)) { f.stop -= dt; return; }
     f.stop = 0;
   }
-  for (const k of ['chainFor', 'landed', 'draw', 'leap', 'sharp', 'ready', 'rage', 'doomed']) f[k] = Math.max(0, f[k] - dt);
+  for (const k of ['chainFor', 'landed', 'draw', 'leap', 'sharp', 'ready', 'guard', 'rage', 'doomed']) f[k] = Math.max(0, f[k] - dt);
   if (f.doom > 0 && (f.doom -= dt) <= 0) { f.doom = f.hp = 0; f.act = 'down'; f.t = 0; emit('down', {}); }
   f.breath = Math.min(f.traits.breath, f.breath + DODGE.regain * dt);
   f.calm += dt;
@@ -249,11 +229,6 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
   }
   const haste = knot(f, 'edge') && edge(f) ? 2 : 1;
   for (const hand in f.cool) f.cool[hand] = Math.max(0, f.cool[hand] - dt * haste);
-  // Left in peace, the gun fills itself up, whichever hand is busy walking.
-  f.quiet = ['swing', 'charge', 'shot', 'aim', 'raise', 'skill'].includes(f.act) ? 0 : f.quiet + dt;
-  if (f.quiet > RELOAD.wait && f.act !== 'reload' && f.act !== 'down' && f.act !== 'hung' && f.drum.length < f.traits.drum) {
-    if ((f.fill += dt * pace(f, 'gun')) >= GUNS[f.build.gun.type].load) { f.fill = 0; slipIn(f, 1, emit); }
-  }
   if (f.flying) stepFlying(f, me, within(all, 'blade'), dt, emit);
   stepCharms(f, me, within(all, 'blade'), dt, say, ride);
   f.t += dt;
@@ -289,10 +264,18 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
 
   if (f.act === 'skill') { if (stepSkill(f, me, intent, targets, dt, emit, ride)) f.act = null; return; }
 
-  const loose = !f.act || (f.act === 'swing' && f.t >= s.wind + s.cut) || f.act === 'charge' || f.act === 'aim' || f.act === 'reload' || (f.act === 'shot' && f.t > 0.06);
+  const loose = !f.act || (f.act === 'swing' && f.t >= s.wind + s.cut) || f.act === 'charge' || f.act === 'aim' || (f.act === 'shot' && f.t > 0.06);
   for (const [key, hand] of [['skill1', 'blade'], ['skill2', 'gun']]) {
     if (!(f.want[key] > 0 && loose)) continue;
     if (startSkill(f, me, hand, intent, within(all, hand), emit, ride)) { f.want[key] = 0; return; }
+  }
+  if (f.want.parry > 0 && loose && !ride && !f.flying && f.guard <= 0) {
+    f.want.parry = 0;
+    if (f.hand !== 'blade') { f.hand = 'blade'; emit('swap', { hand: 'blade' }); }
+    const { best, face } = bladeTarget(f, me, intent, within(all, 'blade'), 5);
+    Object.assign(f, { act: 'parry', t: 0, steady: false, front: best ? angleTo(me, best) : face });
+    me.face = f.front;
+    emit('guard', {});
   }
   if (f.want.swap > 0 && loose && !(f.flying && f.hand === 'gun')) {
     f.want.swap = 0;
@@ -320,12 +303,9 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
     f.want.attack = 0;
     f.let = !intent.held;
     if (f.flying && (f.hand === 'blade' || !canShoot(f))) return stepEmpty(f, me, intent, dt, ride);
-    if (f.hand === 'gun' && !canShoot(f)) {
-      // Nothing to shoot with: somebody close gets the blade, otherwise there is time to load.
-      if (!intent.precise && (ride || targets.some((o) => Math.hypot(o.x - me.x, o.z - me.z) - o.r < RELOAD.near))) { f.hand = 'blade'; f.leap = 0.7; emit('swap', { hand: 'blade', dry: true }); } else startReload(f, emit);
-    }
-    if (f.act === 'reload') f.want.attack = 0;
-    else if (f.hand === 'blade') startSwing(f, me, intent, targets, emit);
+    // An empty gun never clicks: the hand goes for the blade by itself.
+    if (f.hand === 'gun' && !canShoot(f)) { f.hand = 'blade'; f.leap = 0.7; emit('swap', { hand: 'blade', dry: true }); }
+    if (f.hand === 'blade') startSwing(f, me, intent, targets, emit);
     else { f.act = 'raise'; f.t = 0; f.steady = false; emit('raise', {}); }
   }
 
@@ -337,13 +317,15 @@ export function stepFighter(f, me, intent, all, dt, say, ride = null) {
     const { best, face: to } = bladeTarget(f, me, intent, targets, BLADES[f.build.blade.type].reach + BLADES[f.build.blade.type].heavy.lunge);
     walk = CHARGE.walk;
     face = best ? angleTo(me, best) : to;
+  } else if (f.act === 'parry') {
+    walk = PARRY.walk;
+    face = f.front;
+    turn = 26;
+    if (f.t >= PARRY.time) { f.act = null; f.guard = PARRY.wait; emit('lower', {}); }
   } else if (f.act === 'heal') {
     walk = HEAL.walk;
     if (!f.healed && f.t >= HEAL.at) { f.healed = true; f.heals--; if (knot(f, 'stitch')) f.scar = Math.max(0, f.scar - 12); f.hp = Math.min(ceiling(f), f.hp + HEAL.amount); emit('healed', {}); }
     if (f.t >= HEAL.time) f.act = null;
-  } else if (f.act === 'reload') {
-    stepReload(f, emit);
-    walk = RELOAD.walk;
   } else if (f.hand === 'gun') {
     stepGun(f, me, intent, targets, dt, ride, emit);
     if (intent.precise || f.act === 'raise' || f.act === 'aim' || f.act === 'shot' || f.ready > 0) {
@@ -420,6 +402,13 @@ export function takeBlow(f, me, blow, emit) {
   }
   if (f.mercy > 0) return 'safe';
   if (parry(f)) { emit('parry', { ...blow }); return 'dodged'; }
+  if (f.act === 'parry' && f.t <= PARRY.window && Math.abs(wrap(Math.atan2(-blow.dx, -blow.dz) - me.face)) < PARRY.wide) {
+    // The hand is free at once: strike back, or draw while he staggers.
+    Object.assign(f, { act: null, t: 0, guard: 0, stop: 0.07, safe: Math.max(f.safe, 0.2), landed: SWAP.window * 2, warm: Math.max(f.warm, SWAP.warm) });
+    loadRounds(f, 1, emit);
+    emit('parry', { ...blow, met: true });
+    return 'dodged';
+  }
   const s = f.swing, iron = f.traits.rules.iron && (f.act === 'charge' || (f.act === 'swing' && f.t < s.wind + s.cut)) ? f.traits.rules.iron : 0;
   if (iron) blow = { ...blow, push: 0, dmg: blow.dmg * (1 - 0.45 * iron) };
   if (f.act === 'charge' && knot(f, 'rooted')) blow = { ...blow, push: 0, dmg: blow.dmg * 0.67 };

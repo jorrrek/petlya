@@ -94,6 +94,7 @@ test('a rear ambush doubles the first back strike only', () => {
 test('manual sight fires down the indicated line and never snaps to a nearby enemy', () => {
   const me = newFoot(125, -85), f = newFighter(RUST), events = [];
   f.hand = 'gun';
+  f.drum.push('hot');
   const rounds = f.drum.length;
   const target = { x: me.x + .7, z: me.z + 6, r: .4, id: 5 };
   for (let i = 0; i < 35; i++) {

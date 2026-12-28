@@ -4,7 +4,7 @@ import { CURSED_Z, smooth } from '../../shared/world.js';
 import { shared } from './look.js';
 
 const c = (h) => new THREE.Color(h);
-const DAY = { fog: c(0x6d6f70), sky: c(0x9aa0a6), earth: c(0x3d3831), sun: c(0xd8d0c0), rim: c(0x59616a), density: 0.0115, ambient: 2.5, key: 3.6 };
+const DAY = { fog: c(0x6d6f70), sky: c(0x9aa0a6), earth: c(0x3d3831), sun: c(0xe2d2b4), rim: c(0x59616a), density: 0.0105, ambient: 2.1, key: 4.6 };
 const NIGHT = { fog: c(0x0d1015), sky: c(0x36435a), earth: c(0x0f0e10), sun: c(0x7f95bd), rim: c(0x3d4f70), density: 0.017, ambient: 1.5, key: 1.9 };
 const CURSE = c(0x2a1412);
 
@@ -34,6 +34,7 @@ export class Air {
     const { scene, sky, sun } = this, mixC = (out, k) => out.lerpColors(DAY[k], NIGHT[k], night), mixN = (k) => DAY[k] + (NIGHT[k] - DAY[k]) * night;
     mixC(scene.fog.color, 'fog').lerp(CURSE, this.curse * 0.55 * (1 - night * 0.4));
     scene.background.copy(scene.fog.color);
+    shared.sky.value.copy(scene.fog.color);
     scene.fog.density = mixN('density') + this.curse * 0.005;
     mixC(sky.color, 'sky');
     mixC(sky.groundColor, 'earth');
@@ -108,7 +109,7 @@ export class Mist {
     }
     this.pos.needsUpdate = true;
     this.material.color.copy(air.scene.fog.color).multiplyScalar(1.5).addScalar(0.02);
-    this.material.opacity = 0.5 + 0.25 * air.night;
+    this.material.opacity = 0.24 + 0.4 * air.night;
   }
 }
 

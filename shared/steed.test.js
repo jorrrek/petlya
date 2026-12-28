@@ -11,23 +11,40 @@ function rider(x = OPEN[0], z = OPEN[1]) {
   return { h, m, said, run };
 }
 
-test('a command outlives the push: with loose reins the horse keeps its gait, then drops it step by step and stops', () => {
+test('with loose reins the horse slows through its gaits and stands within two and a half seconds', () => {
   const { h, run } = rider();
   run(2, DOWN);
   assert.ok(h.v > 11);
-  run(3, LOOSE);
-  assert.ok(h.v > 11, 'still galloping');
-  run(5, LOOSE);
-  assert.ok(h.v > 5 && h.v < 8, 'trotting');
-  run(16, LOOSE);
+  run(0.8, LOOSE);
+  assert.ok(h.v > 3, 'not nailed to the spot');
+  run(1.7, LOOSE);
   assert.equal(h.v, 0);
+});
+
+test('it goes where it is told: a quarter turn at a gallop within a second, a full one within two', () => {
+  for (const [cmd, way, time] of [[{ x: 1, z: 0 }, Math.PI / 2, 1], [{ x: 0, z: -1 }, Math.PI, 2]]) {
+    const { h, run } = rider();
+    run(2, DOWN);
+    run(time, cmd);
+    assert.ok(Math.abs(wrap(h.face - way)) < 0.2, `${h.face}`);
+  }
+});
+
+test('a pack at its heels does not take the reins out of the hands', () => {
+  const { h, said, run } = rider(), threats = [0, 1, 2].map((i) => ({ x: OPEN[0] + i, z: OPEN[1] + 9, k: 1.6 }));
+  run(1, LOOSE, { threats });
+  assert.equal(h.v, 0);
+  run(1, DOWN, { threats });
+  assert.ok(Math.abs(wrap(h.face)) < 0.1);
+  assert.deepEqual(said, []);
 });
 
 test('a short push sets a trot, a longer one a gallop', () => {
   const { h, run } = rider();
-  run(0.2, DOWN);
-  run(2.5, LOOSE);
-  assert.ok(Math.abs(h.v - HORSE.trot) < 0.5);
+  run(0.18, DOWN);
+  assert.ok(h.v > 1 && h.v <= HORSE.trot);
+  run(1.5, LOOSE);
+  assert.equal(h.v, 0);
   run(2, DOWN);
   assert.ok(h.v > 12);
 });
@@ -77,7 +94,7 @@ test('it finds its own way: seldom stands against something on sixty rides acros
       if (i > 150) { all++; if (h.v < 3) slow++; }
     }
   }
-  // The rider here never steers: he leans into a wall or a corner for the whole ride. Measured 4 to 8.3 % over six seeds.
+  // The rider here never steers: he leans into a wall or a corner for the whole ride. Measured 4 to 8.3 % over six seeds before the reins were tightened.
   assert.ok(slow / all < 0.09, `slow for ${(slow / all * 100).toFixed(1)}% of the time`);
 });
 

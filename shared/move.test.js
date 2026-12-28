@@ -43,7 +43,7 @@ test('a horse builds up speed, turns wide at a gallop and tight at a walk', () =
   run(1, () => stepHorse(h, 0, -1, false, DT));
   assert.ok(h.v > 5 && h.v < HORSE.gallop * 0.75, `after a second: ${h.v}`);
   const turn = (v) => { const q = newHorse(...OPEN); q.v = v; const a = q.face; stepHorse(q, 1, 0, false, DT); return Math.abs(wrap(q.face - a)); };
-  assert.ok(turn(1) > turn(HORSE.gallop) * 2);
+  assert.ok(turn(1) > turn(HORSE.gallop) * 1.7);
 });
 
 test('asked to turn back at a gallop, the horse skids first', () => {

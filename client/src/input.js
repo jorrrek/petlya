@@ -14,7 +14,7 @@ const MOVE_KEYS = {
   KeyA: [-1, 0], ArrowLeft: [-1, 0],
   KeyD: [1, 0], ArrowRight: [1, 0],
 };
-const ACTION_KEYS = { KeyC: 'sneak', KeyG: 'toss', KeyV: 'switchMount', Space: 'roll', KeyQ: 'swap', KeyE: 'skill1', KeyR: 'skill2', KeyF: 'use', KeyH: 'whistle', Digit1: 'heal', KeyI: 'bag' };
+const ACTION_KEYS = { KeyG: 'toss', KeyV: 'switchMount', Space: 'roll', KeyC: 'parry', KeyX: 'sneak', KeyQ: 'swap', KeyE: 'skill1', KeyR: 'skill2', KeyF: 'use', KeyH: 'whistle', Digit1: 'heal', KeyI: 'bag' };
 // Keys pressed on these belong to the page, not to the game.
 const FIELDS = 'input, textarea, select, button, [contenteditable]';
 const TEXT_FIELDS = 'input, textarea, [contenteditable]';
@@ -24,6 +24,7 @@ const GLYPHS = {
   attack: icon('<path d="M5 21 19 4.500M13.500 11C11 11 8.500 11.500 6.500 13 5.500 8.500 7.500 4 12 2c0 2.500 1.800 4.500 5 5"/>'),
   jump: icon('<path d="M3 19h5m8 0h5M4 15Q12 -5 20 15m-6-3 6 3 1-6"/>'),
   roll: icon('<path d="m8 5 7 7-7 7M15 5l7 7-7 7M2 9h5M2 15h5"/>'),
+  parry: icon('<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6zM8 15l8-8M14 7h2v2"/>'),
   swap: icon('<path d="M3 7h4l10 10h4M3 17h4L17 7h4M18 4l3 3-3 3M18 14l3 3-3 3"/>'),
   skill1: icon('<path d="M12 5v14M9 5h6M9 19h6"/>'),
   skill2: icon('<path d="M9 5v14M15 5v14M6 5h12M6 19h12"/>'),
@@ -31,12 +32,12 @@ const GLYPHS = {
   sneak: icon('<path d="M2 12Q12 0 22 12Q12 24 2 12Z"/><circle cx="12" cy="12" r="3"/>'),
   whistle: icon('<path d="M3 9h11a5.500 5.500 0 1 1-5.300 7L3 13zM14 14.500h.01M15 3v3M19.500 4.500 18 7"/>'),
 };
-const LABELS = { sneak: 'Красться', attack: 'Удар', roll: 'Уклонение', swap: 'Сменить оружие', skill1: 'Первый приём', skill2: 'Второй приём', heal: 'Перевязать', whistle: 'Свистнуть', use: '' };
-const COMBAT = ['attack', 'swap', 'skill1', 'skill2', 'heal'];
+const LABELS = { sneak: 'Красться', attack: 'Удар', roll: 'Уклонение', parry: 'Парировать', swap: 'Сменить оружие', skill1: 'Первый приём', skill2: 'Второй приём', heal: 'Перевязать', whistle: 'Свистнуть', use: '' };
+const COMBAT = ['attack', 'parry', 'swap', 'skill1', 'skill2', 'heal'];
 
 export function createInput(canvas) {
   const move = { x: 0, z: 0 };
-  const aim = { x: 0, y: 0, moved: 0 };
+  const aim = { x: 0, y: 0, moved: 0, right: false };
   const attack = { held: false, dx: 0, dy: 0, dragging: false };
   const keys = new Set();
   const pressed = new Map(); // action -> time of the latest unread press
@@ -165,7 +166,7 @@ export function createInput(canvas) {
       aim.x = e.clientX;
       aim.y = e.clientY;
       aim.moved = performance.now();
-      press('sights');
+      press('secondary');
     }
     const down = (e.buttons & 1) === 1;
     // A left press while another button is held arrives as pointermove, not pointerdown.
@@ -289,7 +290,7 @@ export function createInput(canvas) {
       const at = pressed.get(name);
       pressed.delete(name);
       // Actions polled every frame should survive a slow frame.
-      if (name === 'whistle' || name === 'toss' || name === 'bag' || name === 'sneak' || name === 'sights' || name === 'roll' || name === 'use') return at !== undefined;
+      if (name === 'whistle' || name === 'toss' || name === 'bag' || name === 'sneak' || name === 'secondary' || name === 'roll' || name === 'use') return at !== undefined;
       const windowMs = name === 'switchMount' ? 450 : BUFFER_MS;
       return at !== undefined && performance.now() - at <= windowMs;
     },

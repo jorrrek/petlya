@@ -423,10 +423,17 @@ export class Realm {
   hit(player, id, hit, dx, dz, part = null) {
     const f = this.foes.get(id);
     if (!f || f.act === ACT.dead || f.hidden) return false;
-    const ambush = hit.by === 'blade' && !hit.skill && !hit.ride && !(player.revealed > this.now)
+    const ambush = hit.by === 'blade' && !hit.parry && !hit.skill && !hit.ride && !(player.revealed > this.now)
       && canAmbush(f, player, BLADES[player.build.blade.type].reach);
     const power = hitPower(player.build, ambush ? { ...hit, back: true } : hit);
     if (!power) return false;
+    if (hit.parry) {
+      // Only a strike that is under way can be turned aside, and only once.
+      if (f.act < ACT.strike || this.now < (f.turned ?? 0)) return false;
+      f.turned = this.now + 0.5;
+      // Anybody of common size loses his footing; the big ones only feel it.
+      power.poise = f.mind ? power.poise : f.k.tough ? power.poise * 2.2 : f.poise + 1;
+    }
     this.how = { h: hit.by, v: hit.by === 'blade' && hit.charge != null };
     this.part = part;
     power.dmg *= 1 + 0.8 * clamp(hit.ride ?? 0, 0, 1);

@@ -35,7 +35,7 @@ export class Danger {
       const along = (me.x - b.x) * b.dx + (me.z - b.z) * b.dz, side = Math.abs((me.x - b.x) * b.dz - (me.z - b.z) * b.dx);
       if (!b.passed && along > from - 0.3 && along <= b.gone + 0.3 && along < b.far) {
         if (side < FOOT.radius + 0.06) {
-          const r = takeBlow(f, me, { dmg: b.dmg, scar: 0, push: 0, dx: b.dx, dz: b.dz, foe: b.f, heavy: false }, emit);
+          const r = takeBlow(f, me, { dmg: b.dmg, scar: 0, push: 0, dx: b.dx, dz: b.dz, foe: b.f, heavy: false, shot: true }, emit);
           if (r !== 'dodged' && r !== 'safe') { b.stop?.(); return false; }
           b.passed = true;
         } else if (side < 1.4) { b.passed = true; emit('whizz', { side, dx: b.dx, dz: b.dz }); }

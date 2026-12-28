@@ -77,14 +77,10 @@ function play(h,alive,i) {
       attack = near && !f.act && !f.chainFor;
       break;
     case 'cylinder': {
-      // Cash out on the first kill even if it took only a few hot rounds.
-      if (!h.focus && f.hand === 'blade') h.focus = target.id;
       if (f.hand === 'blade') {
-        swap = f.drum.filter(round => round === 'hot').length >= f.traits.drum || (h.focus !== target.id && f.drum.includes('hot'));
+        swap = f.drum.length > 0;
         if (swap) attack = false;
-        else h.focus = target.id;
       } else {
-        h.focus = null;
         const far = GUNS[f.build.gun.type].range;
         swap = !f.drum.length && !f.act;
         // Back away to the last metre. Let a faster pursuer deny the shot.
@@ -125,7 +121,7 @@ function play(h,alive,i) {
       attack = ready;
       break;
     case 'swap':
-      swap = h.switching || (f.hand === 'gun' && !f.drum.length && !f.act);
+      swap = f.hand === 'blade' ? f.drum.length > 0 : !f.drum.length && !f.act;
       attack = !swap && (f.hand === 'gun' ? !f.act && d <= GUNS[f.build.gun.type].range : near && !f.act);
       break;
     case 'leash': {
@@ -179,12 +175,10 @@ function trial(mode,blade,name,seed) {
     if (type === 'hurt' || type === 'down') hurt = true;
     if (type === 'roll') h.pending = true;
     if (type === 'swing') h.pending = false;
-    if (type === 'swap') h.switching = false;
     if (type !== 'hit') return;
     const enemy = realm.foes.get(e.foe.id), before = enemy.hp;
     realm.hit(player,enemy.id,e.hit,e.dx,e.dz);
     dealt += before-Math.max(0,enemy.hp);
-    h.switching = true;
     if (mode === 'interrupt') last = enemy.id;
   };
   // Keep two tick endpoints. A hit can change the realm between snapshots.

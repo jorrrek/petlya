@@ -65,7 +65,7 @@ export class Foes {
 
   drop(f) {
     f.trail?.end();
-    if (f.boss) { f.boss.dispose(); this.boss = null; } else f.body.dispose();
+    if (f.boss) { f.boss.dispose(); if (this.boss === f) this.boss = null; } else f.body.dispose();
     this.world.unbar(f.id);
     this.all.delete(f.id);
   }

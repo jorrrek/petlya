@@ -20,6 +20,7 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
       audio.swing({ type, heavy, ...near });
     },
     guard(o) { o.hero.guard(); },
+    lower(o) { o.hero.stop(); },
     charm(o, near, id, x, z, r, el, tx, tz) { wonders.charm({ id, x, z, r, el: el || null, tx, tz, dx: tx, dz: tz }, false); },
     field(o, near, x, z, r, left, el) { wonders.field({ x, z, r, left, el }); },
     raven(o, near, goal) { wonders.raven(o.hero.group.position, goal || null, false); },
@@ -39,7 +40,6 @@ export function createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audi
       o.hero.play('Pistol_Shoot', 0.02, 0.4, 0.3, { fade: 0.02, out: 0.1, legs: 0 });
       audio.shot({ type, ...near });
     },
-    reload(o, near, time) { o.hero.play('Pistol_Reload', 0, 1.67, Math.min(4, Math.max(0.3, time || 1)), { fade: 0.12, legs: 0 }); audio.draw(near); },
     roll(o, near) { o.hero.roll(); audio.roll(near); },
     heal(o, near) { o.hero.play('Consume', 0, 1.33, 0.9, { fade: 0.12, legs: 0 }); audio.heal(near); },
     hurt(o, near, dx, dz, thrown) {
