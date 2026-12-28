@@ -77,20 +77,23 @@ export function raccoon() {
   return {
     group,
     seat(out) { return body.localToWorld(out.set(0, .39, -.06)); },
-    animate(dt, v) {
+    animate(dt, v, air = 0) {
       time += dt;
-      const run = Math.min(1, Math.abs(v) / 4);
+      const tuck = 4 * air * (1 - air);
+      const pitch = .43 * tuck * (2 * air - 1);
+      const run = Math.min(1, Math.abs(v) / 4) * (1 - tuck);
+      body.rotation.x = pitch;
       const before = phase;
       phase += dt * Math.min(18, Math.abs(v) * 2.8);
       body.position.y = .83 + .021 * Math.sin(time * 2.4) + run * .065 * Math.cos(phase * 2);
-      head.rotation.x = -.13 + Math.sin(time * 2) * .075 - .12 * run;
+      head.rotation.x = -.13 - pitch * .5 + Math.sin(time * 2) * .075 - .12 * run;
       head.rotation.y = Math.sin(time * 1.5) * .22 * (1 - run);
       tail.rotation.y = .52 + .26 * Math.sin(time * 2.6);
-      tail.rotation.x = .22 + .1 * Math.sin(time * 3 + phase);
+      tail.rotation.x = .22 + .34 * tuck - pitch + .1 * Math.sin(time * 3 + phase);
       for (const { leg, s, end } of legs) {
         const a = phase + (s === end ? 0 : Math.PI);
-        leg.rotation.x = run * .82 * Math.sin(a);
-        leg.position.y = .72 + run * (.1 * Math.max(0, Math.cos(a)) - .18 * Math.sin(a) ** 2);
+        leg.rotation.x = end * .95 * tuck + run * .82 * Math.sin(a);
+        leg.position.y = .72 + .13 * tuck - end * .61 * pitch + run * (.1 * Math.max(0, Math.cos(a)) - .18 * Math.sin(a) ** 2);
       }
       // Opposite pairs touch down half a stride apart.
       const pair = Math.floor(phase / Math.PI + .5);

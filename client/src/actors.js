@@ -1,7 +1,7 @@
 // People, beasts and horses: models, blending of movement, strikes in time with the rules, weapons in hands.
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { HORSE, horseAir, wrap } from '../../shared/move.js';
+import { HORSE, mountAir, wrap } from '../../shared/move.js';
 import { BODY_MOVES, JOINED, MOVES, clipTime } from '../../shared/moves.js';
 import { clamp, smooth } from '../../shared/world.js';
 import { half, join } from './clips.js';
@@ -403,8 +403,8 @@ export class Horse {
     const pace = v < HORSE.gallop ? 0.62 + 0.5 * (v / HORSE.gallop) : 1.12 + (v - HORSE.gallop) * 0.045;
     base.Walk.parts[0].setEffectiveTimeScale(Math.max(0.6, v / 1.75));
     base.Gallop.parts[0].setEffectiveTimeScale(pace);
-    const jump = this.horse.visible ? h.jump : 0;
-    if (jump && !this.jumping) {
+    const jump = h.jump;
+    if (this.horse.visible && jump && !this.jumping) {
       this.anim.add('Gallop_Jump', () => h.jump ? 0.18 + 1.14 * (1 - h.jump / HORSE.jump) : null,
         { fade: 0.09, out: 0.09 });
     }
@@ -415,18 +415,20 @@ export class Horse {
     const s = Math.sin(h.face), c = Math.cos(h.face), y = ground(h.x, h.z);
     const slope = Math.atan2(ground(h.x + s, h.z + c) - ground(h.x - s, h.z - c), 2);
     this.pitch += ((h.skid ? -0.2 : 0) - slope - this.pitch) * ease(9, dt);
-    const air = horseAir(h);
-    // The clip already raises the torso and tucks the hooves.
-    this.group.position.set(h.x, y + 0.55 * 4 * air * (1 - air), h.z);
+    const air = mountAir(h);
+    // Both saddles follow the same arc. Gallop_Jump supplies part of the lift in the horse rig.
+    const arc = 4 * air * (1 - air), paw = !this.horse.visible;
+    const lift = 1.15 * arc - (paw ? 0 : 0.6 * arc);
+    this.group.position.set(h.x, y + lift, h.z);
     this.group.rotation.set(this.pitch, h.face, -h.lean);
+    if (this.flying && air === 1) this.onHoof?.(h, paw, 1.35);
+    this.flying = air > 0 && air < 1;
 
-    if (!this.horse.visible) {
-      const accent = this.pet.animate(dt, v);
-      if (accent && v > .6) this.onHoof?.(h, true, accent);
+    if (paw) {
+      const accent = this.pet.animate(dt, v, air);
+      if (!jump && accent && v > .6) this.onHoof?.(h, true, accent);
       return;
     }
-    if (this.flying && air === 1) this.onHoof?.(h, false, 1.35);
-    this.flying = air > 0 && air < 1;
     if (jump) { this.lastGait = null; return; }
     // Four hoof beats per stride.
     const lead = gallop > 0.5 ? base.Gallop : base.Walk, phase = lead.parts[0].time / lead.duration;

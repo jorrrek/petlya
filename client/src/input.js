@@ -283,7 +283,7 @@ export function createInput(canvas) {
       if (el.classList.contains('jump') === active) return;
       el.classList.toggle('jump', active);
       el.innerHTML = active ? GLYPHS.jump : GLYPHS.roll;
-      el.setAttribute('aria-label', active ? 'Прыжок коня' : LABELS.roll);
+      el.setAttribute('aria-label', active ? 'Прыжок в седле' : LABELS.roll);
     },
     setUse(label) {
       const el = buttons.use;

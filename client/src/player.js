@@ -6,7 +6,7 @@ import { killed } from '../../shared/charms.js';
 import { ceiling, dress, hangUp, letDown, newFighter, stepFighter } from '../../shared/fighter.js';
 import { BELL, partHit } from '../../shared/hangman.js';
 import { SKILLS } from '../../shared/skills.js';
-import { FOOT, HORSE, callHorse, jumpHorse, newFoot, newHorse, startRoll, stepHorse, wrap } from '../../shared/move.js';
+import { FOOT, HORSE, callHorse, jumpMount, newFoot, newHorse, startRoll, stepHorse, wrap } from '../../shared/move.js';
 import { Guide } from '../../shared/nav.js';
 import { EDGE, PLACES, clamp, collide } from '../../shared/world.js';
 import { ELEMENTS } from './fx.js';
@@ -253,9 +253,9 @@ export function createPlayer(game) {
       else whistle();
     }
     const roll = input.take('roll'), use = input.take('use');
-    const onHorse = mode === 'riding' && game.loot.own?.mount !== 'raccoon';
-    input.setJump(onHorse);
-    if (onHorse && roll && !down && f.act !== 'hurt' && f.act !== 'hung') jumpHorse(steed);
+    const mounted = mode === 'riding';
+    input.setJump(mounted);
+    if (mounted && roll && !down && f.act !== 'hurt' && f.act !== 'hung') jumpMount(steed);
     const intent = {
       x, z, aim, loose: input.touch, held: input.attack.held, attack: input.take('attack'),
       roll: mode === 'foot' && roll, swap: input.take('swap'), heal: input.take('heal'), skill1: input.take('skill1'), skill2: input.take('skill2'),

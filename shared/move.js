@@ -57,7 +57,7 @@ export function glide(p, dt) {
   collide(p, FOOT.radius);
 }
 
-export function jumpHorse(h) {
+export function jumpMount(h) {
   if (h.jump > 0 || h.recovery > 0) return false;
   h.jump = HORSE.jump;
   h.skid = false;
@@ -65,7 +65,7 @@ export function jumpHorse(h) {
 }
 
 // Gallop_Jump compresses the legs before takeoff and extends them before landing.
-export function horseAir(h) {
+export function mountAir(h) {
   return clamp((HORSE.jump - h.jump - 0.2) / 0.64, 0, 1);
 }
 
@@ -86,7 +86,7 @@ function drive(h, way, goal, zeal, dt) {
     h.jump = Math.max(0, h.jump - dt);
     if (!h.jump) h.recovery = HORSE.recovery;
   }
-  const air = horseAir(h), flying = air > 0 && air < 1;
+  const air = mountAir(h), flying = air > 0 && air < 1;
   let turned = 0, rate = HORSE.coast;
   if (flying) {
     // Momentum carries the horse through the arc even if the rider releases the stick.
