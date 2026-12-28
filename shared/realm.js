@@ -5,6 +5,7 @@ import { ACT, ELITE, FOES } from './foes.js';
 import { HangmanMind } from './hangman.js';
 import { AMBUSH, SEARCH_TIME, canAmbush, notices } from './stealth.js';
 import { wrap } from './move.js';
+import { mount, ride, sabre, skirmish, twist, unhorse } from './riders.js';
 import { Guide, clearWay } from './nav.js';
 import { clamp, collide, ray } from './world.js';
 
@@ -27,6 +28,7 @@ export class Realm {
     this.players = new Map(); // id -> { id, x, z, vx, vz, build, perks, down, charging, beacon }
     this.landing = new Map(); // player id -> moments when blows are due
     this.nextId = 1;
+    this.blocks = []; // { x, z, r }: what stands in the way for now, like a wagon
   }
 
   between(a, b) { return a + (b - a) * this.rand(); }
@@ -46,6 +48,7 @@ export class Realm {
     };
     if (elite) { f.hp = f.max = k.hp * ELITE.hp; f.poise = f.full = k.poise * ELITE.poise; }
     if (k.rises) f.hidden = true; // lies in the ground until somebody comes close
+    if (k.mounted) mount(f);
     if (k.boss) f.mind = new HangmanMind(this, f);
     pack.members.push(f);
     this.foes.set(f.id, f);
@@ -92,7 +95,8 @@ export class Realm {
       if (prey) this.fight(f, prey, dt); else this.roam(f, dt);
     } else if (f.act >= ACT.strike) this.strike(f, prey, dt);
     else {
-      this.move(f, 0, 0, dt);
+      if (k.mounted) this.move(f, Math.sin(f.way) * f.v, Math.cos(f.way) * f.v, dt); // the horse does not feel what hit the man
+      else this.move(f, 0, 0, dt);
       const over = f.act === ACT.flinch ? FLINCH : f.act === ACT.stagger ? k.stagger : f.act === ACT.rise ? (f.hidden ? Infinity : k.rises) : 0.55;
       if (f.act === ACT.wake && prey) this.face(f, prey, k.turn, dt);
       if (f.hidden && prey && dist(f, prey) < 9) { f.hidden = false; f.t = 0; this.say({ t: 'foe', f: f.id, e: 'rise' }); }
@@ -142,7 +146,7 @@ export class Realm {
     // One can come up from behind, on foot and quietly.
     const hidden = best && !best.sneaking && f.target === null && Math.abs(wrap(Math.atan2(best.x - f.x, best.z - f.z) - f.face)) > 1.9;
     // Some weapons glow in the dark, and everything comes to look.
-    const sight = k.sight * (best?.beacon ? 2 : 1) * (f.target !== null ? 1.5 : hidden ? (Math.hypot(best.vx, best.vz) > 6 ? 0.8 : 0.35) : 1), far = !best || dist(f, best) > sight || dist(f, f.home) > LEASH;
+    const sight = k.sight * (best?.beacon ? 2 : 1) * (f.target !== null ? 1.5 : hidden ? (Math.hypot(best.vx, best.vz) > 6 ? 0.8 : 0.35) : 1), far = !best || dist(f, best) > sight || dist(f, f.home) > (k.leash ?? LEASH);
     if (f.target !== null) {
       const previous = this.players.get(f.target);
       const searching = !best && previous?.sneaking && !previous.down && !previous.sheltered;
@@ -189,11 +193,13 @@ export class Realm {
   face(f, p, rate, dt) {
     const off = wrap(Math.atan2(p.x - f.x, p.z - f.z) - f.face);
     f.face = wrap(f.face + clamp(off, -rate * dt, rate * dt));
+    if (f.k.mounted) twist(f);
     return Math.abs(off);
   }
 
   /** Reaches the wanted speed with weight and keeps a little room from its own kind. */
   move(f, vx, vz, dt, accel = f.k.accel) {
+    if (f.k.mounted) return ride(this, f, vx, vz, dt);
     if (this.now < f.pinned) vx = vz = 0; // nailed to the ground: he can strike, not walk
     const slow = f.mark?.el === 'rot' ? 1 - MARK.slow.rot * f.mark.n : 1;
     for (const o of f.pack.members) {
@@ -205,7 +211,16 @@ export class Realm {
     if (d <= most) { f.vx += dx; f.vz += dz; } else { f.vx += (dx / d) * most; f.vz += (dz / d) * most; }
     f.x += f.vx * dt;
     f.z += f.vz * dt;
+    this.clear(f);
     collide(f, f.k.r);
+  }
+
+  /** Nobody walks through a wagon. */
+  clear(f) {
+    for (const b of this.blocks) {
+      const dx = f.x - b.x, dz = f.z - b.z, d = Math.hypot(dx, dz), room = b.r + f.k.r;
+      if (d < room && d > 1e-3) { f.x = b.x + (dx / d) * room; f.z = b.z + (dz / d) * room; }
+    }
   }
 
   headFor(f, x, z, speed, dt) {
@@ -227,12 +242,22 @@ export class Realm {
       this.face(f, p, f.k.turn, dt);
       return;
     }
+    if (f.pack.post) return this.escort(f, f.pack.post(f), dt);
     if (f.pack.trail) return this.patrol(f, f.pack.trail, dt);
     if ((f.pause -= dt) < 0) {
       f.pause = this.between(2, 7);
       f.stroll = this.rand() < 0.55 ? { x: f.home.x + this.between(-7, 7), z: f.home.z + this.between(-7, 7) } : null;
     }
     if (f.stroll && dist(f, f.stroll) > 1) { this.headFor(f, f.stroll.x, f.stroll.z, f.k.walk * 0.6, dt); this.face(f, f.stroll, 2.5, dt); } else this.move(f, 0, 0, dt);
+  }
+
+  /** Walks beside whatever he guards. post: { x, z, face, v } is his place there and how fast it moves. */
+  escort(f, post, dt) {
+    f.home.x = post.x;
+    f.home.z = post.z;
+    const d = dist(f, post);
+    if (d > 0.6) this.face(f, this.headFor(f, post.x, post.z, Math.min(f.k.run, post.v * 0.7 + d * 0.9), dt), 4, dt);
+    else { this.move(f, Math.sin(post.face) * post.v, Math.cos(post.face) * post.v, dt); f.face = wrap(f.face + clamp(wrap(post.face - f.face), -3 * dt, 3 * dt)); }
   }
 
   /** A walking pack: the first one alive leads along the trail, the rest keep behind him. trail: { points, loop, at, way } */
@@ -259,6 +284,7 @@ export class Realm {
   // ---------- fighting ----------
 
   fight(f, p, dt) {
+    if (f.k.mounted) return skirmish(this, f, p, dt);
     const { k } = f, d = dist(f, p), dx = (p.x - f.x) / (d || 1), dz = (p.z - f.z) / (d || 1);
     const off = this.face(f, p, k.turn, dt);
     f.behind = off > 110 * RAD && d < 4 ? f.behind + dt : 0;
@@ -362,6 +388,7 @@ export class Realm {
   }
 
   strike(f, p, dt) {
+    if (f.k.mounted) return sabre(this, f, p, dt);
     const s = f.strike, { t, wind } = f, end = wind + s.cut, ahead = [Math.sin(f.face), Math.cos(f.face)];
     if (p) {
       if (t < wind - s.lock) this.face(f, this.ahead(f, p, s, wind - t), s.turn, dt);
@@ -497,7 +524,8 @@ export class Realm {
     if (f.mind) return this.say(news);
     f.poise -= poise;
     if (f.poise <= 0 && f.act !== ACT.stagger) {
-      f.poise = f.full ?? k.poise;
+      if (k.mounted) { unhorse(f); this.say({ t: 'foe', f: f.id, e: 'thrown' }); }
+      f.poise = f.full ?? f.k.poise;
       this.begin(f, ACT.stagger);
       this.yield(f);
       news.broke = true;

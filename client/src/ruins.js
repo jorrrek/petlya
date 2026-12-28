@@ -36,8 +36,8 @@ function wheel(x, y, z, r, lean = 0) {
     if (i % 2) wood.beam(p(a, 0), p(a, 1), 0.06, GREY);
   }
 }
-/** whole: it still travels. */
-export function wagon(whole = false) {
+/** whole: it still travels. wheels: false when they are made apart, to turn. */
+export function wagon(whole = false, wheels = true) {
   const hex = whole ? GREY : SOOT, tilt = whole ? 0 : rand(-0.12, 0.12);
   at({ rz: tilt }, () => {
     wood.box(0, 0.85, 0, 1.6, 0.14, 3.9, hex);
@@ -55,7 +55,7 @@ export function wagon(whole = false) {
       plain.poly([p(i, z0), p(i, z0 + 1.1), p(i + 1, z0 + 1.1), p(i + 1, z0)], CANVAS);
     }
   });
-  for (const x of [-0.95, 0.95]) for (const z of [-1.3, 1.3]) if (whole || chance(0.75)) wheel(x, 0.62, z, 0.62); else at({ x: x * 1.9, z: z * 1.2, rz: 1.45 }, () => wheel(0, 0.1, 0, 0.6));
+  if (wheels) for (const x of [-0.95, 0.95]) for (const z of [-1.3, 1.3]) if (whole || chance(0.75)) wheel(x, 0.62, z, 0.62); else at({ x: x * 1.9, z: z * 1.2, rz: 1.45 }, () => wheel(0, 0.1, 0, 0.6));
   wood.beam(V(0, 0.75, 1.9), V(whole ? 0 : 0.6, whole ? 0.55 : 0.05, 3.5), 0.12, DARK);
 }
 
@@ -147,4 +147,31 @@ export function buildWagon({ planks }) {
   light.position.set(1.5, 2.16, 2.2);
   group.add(light);
   return { group, lamp: { x: 1.5, y: 2.1, z: 2.2 } };
+}
+
+/** The guarded wagon, loaded, with shafts for a horse and wheels that turn: { group, roll(metres) }. */
+export function buildCart({ planks }) {
+  const w = new Bin(true), p = new Bin(), group = new THREE.Group(), textured = noir({ map: planks }, { fade: true }), flat = noir({}, { fade: true });
+  const add = (bin, material, to) => { const mesh = new THREE.Mesh(bin.geometry(), material); mesh.castShadow = mesh.receiveShadow = true; to.add(mesh); return mesh; };
+  into(w, p, 131);
+  wagon(true, false);
+  crate(-0.35, 0.92, -1.35, 0.62);
+  crate(0.38, 0.92, -1.2, 0.5);
+  crate(-0.2, 0.92, -0.3, 0.7);
+  wood.box(0, 1.35, 1.72, 1.5, 0.1, 0.42, DARK); // the driver's bench
+  for (const s of [-1, 1]) wood.beam(V(s * 0.5, 0.75, 1.9), V(s * 0.48, 1.15, 5), 0.09, DARK);
+  wood.beam(V(-0.55, 0.78, 2.1), V(0.55, 0.78, 2.1), 0.1, DARK);
+  add(w, textured, group);
+  add(p, flat, group);
+  const ring = new Bin(true), wheels = [];
+  into(ring, new Bin(), 7);
+  wheel(0, 0, 0, 0.62);
+  const shape = add(ring, textured, group);
+  for (const x of [-0.95, 0.95]) for (const z of [-1.3, 1.3]) {
+    const one = wheels.length ? shape.clone() : shape;
+    one.position.set(x, 0.62, z);
+    group.add(one);
+    wheels.push(one);
+  }
+  return { group, roll(way) { for (const one of wheels) one.rotation.x += way / 0.62; } };
 }

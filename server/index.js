@@ -16,6 +16,7 @@ import { Realm } from '../shared/realm.js';
 import { SNEAK_SPEED } from '../shared/stealth.js';
 import { DAY_LENGTH, EDGE, PLACES, clamp, nightness } from '../shared/world.js';
 import { fileServer } from './files.js';
+import { Convoy } from './convoy.js';
 import { strike } from './duel.js';
 import { Growth } from './growth.js';
 import { Jobs } from './jobs.js';
@@ -132,8 +133,9 @@ const growth = new Growth({ players, send: tell, changed(p) { place(p); save(p);
 teams.bound = (p) => mercy.bound(p);
 const market = new Market(loot);
 const duels = new Duels(players, send);
+const convoy = new Convoy({ realm, loot, growth, players, all: broadcast, send: tell });
 await loot.restore();
-realm.fallen = (f, by) => { growth.fallen(f, by); jobs.fallen(f, by); loot.fallen(f, by); };
+realm.fallen = (f, by) => { convoy.fallen(f, by); growth.fallen(f, by); jobs.fallen(f, by); loot.fallen(f, by); };
 
 /** Keeps the realm's idea of a player next to what he reports. */
 function place(p) {
@@ -142,6 +144,7 @@ function place(p) {
   Object.assign(q, { x: s[0], z: s[1], vx: riding ? Math.sin(s[6]) * s[7] : s[9], vz: riding ? Math.cos(s[6]) * s[7] : s[10], face: s[2], build: p.build, perks: p.own.perks, down: s[3] === 1 || s[11] <= 0 });
   q.sneaking = s[15] === 1 && (!riding || p.own.mount === 'panther') && !q.down && s[3] !== 4;
   if (s.length > STATE + 1) s[15] = q.sneaking ? 1 : 0;
+  q.riding = riding;
   q.sheltered = Math.hypot(q.x - PLACES.town.x, q.z - PLACES.town.z) < SHELTER;
   const wears = (curse) => p.build.blade.curse === curse || p.build.gun.curse === curse;
   q.beacon = wears('beacon') && nightness((clock / DAY_LENGTH) % 1) > 0.5;
@@ -241,6 +244,7 @@ wss.on('connection', (ws, req) => {
       growth.tell(p);
       jobs.tell(p);
       send(ws, traders.where());
+      convoy.greet(p);
       teams.sync();
       return;
     }
@@ -327,8 +331,8 @@ wss.on('connection', (ws, req) => {
         broadcast({ t: 'mountKind', id: p.id, kind: 'horse' });
         loot.tell(p, 'Тест покупки сброшен.');
       }
-    } else if (mercy.hear(p, m, Date.now()) || growth.hear(p, m) || jobs.hear(p, m) || traders.hear(p, m) || market.hear(p, m) || loot.hear(p, m)) {
-      // friends on the ground, knots, the notice board, merchants, finds, graves, the smith, trades
+    } else if (mercy.hear(p, m, Date.now()) || growth.hear(p, m) || jobs.hear(p, m) || convoy.hear(p, m) || traders.hear(p, m) || market.hear(p, m) || loot.hear(p, m)) {
+      // friends on the ground, knots, the notice board, the wagon's load, merchants, finds, graves, the smith, trades
     } else if (m.t === 'ping') send(ws, { t: 'pong', n: Number(m.n) || 0 });
   });
 
@@ -342,7 +346,7 @@ wss.on('connection', (ws, req) => {
 
 // ---------- world tick ----------
 
-const foeRow = (f) => [f.id, KINDS.indexOf(f.kind), round(f.x), round(f.z), round(f.face), f.hidden ? -1 : f.act, round(f.t), round(f.wind), round(f.hp / f.max), f.mark ? ELEMENTS.indexOf(f.mark.el) : -1, f.mark?.n ?? 0, f.target === null ? 0 : 1, f.elite ? 1 : 0];
+const foeRow = (f) => [f.id, KINDS.indexOf(f.kind), round(f.x), round(f.z), round(f.face), f.hidden ? -1 : f.act, round(f.t), round(f.wind), round(f.hp / f.max), f.mark ? ELEMENTS.indexOf(f.mark.el) : -1, f.mark?.n ?? 0, f.target === null ? 0 : 1, f.elite ? 1 : 0, ...(f.k.mounted ? [round(f.way)] : [])];
 let last = performance.now();
 setInterval(() => {
   const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000);
@@ -353,6 +357,7 @@ setInterval(() => {
   mercy.tick(Date.now());
   realm.step(dt, nightness(clock / DAY_LENGTH));
   wild.step(dt, clock);
+  convoy.step(dt);
   const base = { t: 'w', n: Date.now(), c: round(clock), p: [...players.values()].map((p) => [p.id, ...p.s.map(round)]) };
   const foes = [...realm.foes.values()], told = news, boss = wild.boss?.act !== ACT.dead ? wild.boss : null, b = boss?.mind.news();
   news = [];
@@ -389,6 +394,7 @@ if (process.env.PLAYGROUND) wss.on('connection', (ws) => ws.on('message', (raw) 
   if (m.t === 'gift') return loot.lay({ item: { ...makeItem(Math.random, { id: loot.id(), rank: 3, from: 'chest', place: 'Полигон', day: 1, type: m.type }), ...m.with } }, m);
   if (m.t === 'boss') return void (wild.call(), wild.boss && Object.assign(wild.boss, m.with));
   if (m.t === 'learn') { const p = [...players.values()].find((q) => q.ws === ws); if (p) growth.earn(p, m.xp | 0); return; }
+  if (m.t === 'wagon') { if (convoy.now) convoy.end(); return void convoy.start(m.route | 0, Number(m.s) || 0); }
   if (m.t !== 'summon' || !KINDS.includes(m.kind)) return;
   const pack = { members: [] };
   for (let i = 0; i < clamp(m.n | 0, 1, 12); i++) { const f = realm.spawn(m.kind, m.x + Math.sin(i * 2.4) * 2, m.z + Math.cos(i * 2.4) * 2, pack); if (m.awake) { f.hidden = false; f.act = ACT.none; } }

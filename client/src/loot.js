@@ -14,7 +14,7 @@ const REACH = 2.6, POCKET = 2.1; // how close the hand must be, and how close sm
 const total = (goods) => Object.values(goods).reduce((a, b) => a + b, 0);
 
 /** game: { scene, height, planks, fx, phone, ui, audio, net, ear, crowd, equip(build) } */
-export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, ear, crowd, equip, mountGame, folk }) {
+export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, ear, crowd, equip, mountGame, folk, convoy }) {
   const things = createThings({ scene, ground: height, planks, fx, phone }), root = document.getElementById('ui');
   const drops = new Map(), graves = new Map(), opened = new Set();
   let own = null, build = '', shop = null, asked = null, waiting = null, wanted = 0, lying = null;
@@ -135,6 +135,8 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
     raised(m) { lying = null; waiting?.({ raised: true, by: m.by }); },
     wares({ who, list, hint }) { counter = { who, wares: list, hint: hint ?? (counter?.who === who ? counter.hint : null) }; bag.close(); store.show({ ...counter, own }); },
     roamer: (m) => folk.camp(m),
+    convoy: (m) => convoy.tell(m.c),
+    share: () => convoy.shared(),
     board: (m) => board.board(m),
     job: (m) => board.job(m),
   };
@@ -165,6 +167,7 @@ export function createLoot({ scene, height, planks, fx, phone, ui, audio, net, e
       if (best && !(grave && Math.hypot(grave.x - me.x, grave.z - me.z) < least)) return { label: 'Взять', run: () => send('pick', { id: best.id }) };
       if (grave) return { label: grave.own ? 'Вернуть своё' : 'Раскопать', run: () => send('dig', { id: grave.id }) };
       for (const s of STASHES) if (!opened.has(s.id) && near(s)) return { label: 'Вскрыть', run: () => send('open', { id: s.id }) };
+      if (convoy.near(me)) return { label: 'Забрать груз', run: () => { audio.pickup({ near: 1 }); send('cargo'); } };
       if (board.near(me)) return { label: board.held?.ready ? 'Получить награду' : 'Доска заказов', run: () => board.ask() };
       const who = folk.near(me);
       if (who && who !== 'smith') return { label: who === 'trader' ? 'Лавка' : 'Торговец', run: () => { audio.cloth({ near: 1 }); send('wares', { who }); } };

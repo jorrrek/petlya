@@ -7,7 +7,7 @@ import { RUINS } from '../../shared/ruins.js';
 import { FENCES } from '../../shared/traces.js';
 import { POIS } from '../../shared/layout.js';
 
-const PX = 2, TAU = Math.PI * 2, FRIEND = '#6fc3a4', DOWN = '#d8483c', GOLD = '#e0b45c', BONE = '#d8cfbd', EMBER = '#e2703a'; // ember: where the sheet from the notice board leads
+const PX = 2, TAU = Math.PI * 2, FRIEND = '#6fc3a4', DOWN = '#d8483c', GOLD = '#e0b45c', BONE = '#d8cfbd', EMBER = '#e2703a', WAGON = '#c9c2ae'; // ember: where the sheet from the notice board leads
 
 /** The whole county once, seen as from a height at dusk: light roads, pale roofs, dark trees. */
 function survey() {
@@ -75,13 +75,14 @@ export function createCompass(root, { phone, onOpen }) {
     c.lineWidth = 1.4;
     c.beginPath();
     if (far) { c.rotate(Math.atan2(dz, dx)); c.moveTo(6, 0); c.lineTo(-3.5, -4.6); c.lineTo(-3.5, 4.6); c.closePath(); }
+    else if (cross === 'box') c.rect(-5, -3.6, 10, 7.2);
     else if (cross) { c.rect(-1.2, -5, 2.4, 10); c.rect(-3.8, -2.8, 7.6, 2.2); }
     else c.arc(0, 0, r, 0, TAU);
     c.stroke();
     c.fill();
     c.restore();
   }
-  function draw(me, face, friends, graves, roamer, job) {
+  function draw(me, face, friends, graves, roamer, job, wagon) {
     const k = (R - 9) / span;
     c.setTransform(ratio, 0, 0, ratio, view.width / 2, view.height / 2);
     c.clearRect(-R, -R, size, size);
@@ -104,6 +105,7 @@ export function createCompass(root, { phone, onOpen }) {
     for (const g of graves) spot(g.x - me.x, g.z - me.z, '#c43a2e', 3, true);
     if (roamer) spot(roamer.x - me.x, roamer.z - me.z, GOLD, 3.4);
     if (job) spot(job.x - me.x, job.z - me.z, EMBER, 4.6);
+    if (wagon) spot(wagon.x - me.x, wagon.z - me.z, WAGON, 5, 'box');
     for (const f of friends) spot(f.x - me.x, f.z - me.z, f.down ? DOWN : FRIEND, 3.8);
     c.save();
     c.rotate(-face);
@@ -139,6 +141,7 @@ export function createCompass(root, { phone, onOpen }) {
     for (const [id, node] of leads) if (!seen.has(id)) { node.remove(); leads.delete(id); }
   }
   return {
+    wagon: null, // the guarded one, while it is on the road
     update(dt, { me, friends, graves, roamer, job, riding, hidden, project }) {
       if (box.hidden !== hidden) box.hidden = hidden;
       if (arrows.hidden !== hidden) arrows.hidden = hidden;
@@ -147,7 +150,7 @@ export function createCompass(root, { phone, onOpen }) {
       lead(me, friends, project);
       if ((due -= dt) > 0) return;
       due = 1 / 30;
-      draw(me, me.face, friends, graves, roamer, job);
+      draw(me, me.face, friends, graves, roamer, job, this.wagon);
     },
   };
 }

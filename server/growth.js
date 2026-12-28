@@ -34,7 +34,7 @@ export class Growth {
     return heirs;
   }
   fallen(f, by) {
-    const worth = (WORTH[f.kind] ?? 0) * (f.elite ? 3 : 1);
+    const worth = (WORTH[f.was ?? f.kind] ?? 0) * (f.elite ? 3 : 1);
     if (worth) for (const p of this.heirs(f, by)) this.earn(p, worth);
   }
 

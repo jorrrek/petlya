@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { buildRuins } from './ruins.js';
 import { createFolk } from './folk.js';
+import { createConvoy } from './convoy.js';
 import { createTree } from './tree.js';
 import { CAMPFIRE } from '../../shared/yard.js';
 import { ACT, FOES } from '../../shared/foes.js';
@@ -122,7 +123,7 @@ const hoof = (own) => (h, paw, accent) => {
 };
 
 const foes = new Foes({
-  scene, kit, ground: height, fx, audio, ear, shake, phone,
+  scene, kit, ground: height, fx, audio, ear, shake, phone, hoof: hoof(false),
   dust: (x, z, power) => motes.dust(x, height(x, z), z, 0, 0, power, DUST),
   /** Where somebody's feet are, for the rope. */
   body(id) { return (id === net.id ? player?.hero : crowd.all.get(id)?.hero)?.group.position; },
@@ -138,7 +139,7 @@ const ambient = createAmbient({ scene, height, phone, audio });
 const knell = () => { bell.ring(); (audio.knell ?? audio.bell)(ear(bell.group.position.x, bell.group.position.z)); };
 const noose = (id) => (foes.boss?.boss.hung === id ? foes.boss.boss.neck : null);
 const crowd = createCrowd({ knell, noose, wonders, auras, kit, scene, fx, audio, ui, eye, ear, hoof, height });
-const folk = createFolk({ kit, scene, height, planks: kit.planks, ui });
+const folk = createFolk({ kit, scene, height, planks: kit.planks, ui }), convoy = createConvoy({ kit, scene, height, planks: kit.planks, ui, audio, ear, hoof: hoof(false) });
 const horse = new Horse(kit);
 horse.onHoof = hoof(true);
 
@@ -148,10 +149,11 @@ const NEWS = {
   rope(f, m) { f.boss?.hear(m); },
   foe(f, m) {
     if (f.boss) return;
-    if (m.e === 'wake') audio.foe(f.kind, 'wake', { ...ear(f.x, f.z), variant: f.seed });
+    if (m.e === 'wake') audio.foe(f.k.thrown ?? f.kind, 'wake', { ...ear(f.x, f.z), variant: f.seed });
+    if (m.e === 'wake' && f.k.mounted) audio.neigh(ear(f.x, f.z));
   },
   bullet(f, m) {
-    const from = f.body.tip('gun', f.body.tipAt, new THREE.Vector3()), tx = m.x + m.dx * m.far, tz = m.z + m.dz * m.far, y = height(m.x, m.z) + 1.3;
+    const from = f.body.tip('gun', f.body.tipAt, new THREE.Vector3()), tx = m.x + m.dx * m.far, tz = m.z + m.dz * m.far, y = height(m.x, m.z) + (f.horse ? 2.1 : 1.3);
     fx.muzzle({ x: from.x, y: from.y, z: from.z, dx: m.dx, dz: m.dz, size: 1, element: 'plain' });
     const stop = fx.tracer({ x: m.x, y, z: m.z, tx, ty: height(tx, tz) + 1.2, tz, width: 1.7, element: 'fire', speed: m.v });
     audio.shot({ type: 'revolver', ...ear(m.x, m.z) });
@@ -193,7 +195,7 @@ const net = createNet(who, {
     duel.enable(m.duels);
     roster.join(m.name);
     if (again && loot) return loot.market.access(m);
-    loot = createLoot({ folk, mountGame: { horse, input, eye, ambient, access: m, player: () => player }, scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
+    loot = createLoot({ folk, convoy, mountGame: { horse, input, eye, ambient, access: m, player: () => player }, scene, height, planks: kit.planks, fx, phone, ui, audio, net, ear, crowd, equip: (build) => player.equip(build) });
     player = createPlayer({ map, duel, mates: () => roster.friends(), allied: (id) => roster.allied(id), perks: () => tree.perks, crowd, knell() { knell(); net.send({ t: 'knell' }); }, loot, auras, wonders, kit, scene, sex: who.body, build: m.build, input, audio, fx, ui, net, foes, eye, motes, height, horse, ear, dust: DUST });
     player.enter(m.s);
     for (const o of early.splice(0)) loot.hear(o);
@@ -313,8 +315,11 @@ function frame(now) {
   net.tick(dt, player.state);
   const rest = !player.riding && town.fires.some((f) => Math.hypot(f.x - me.x, f.z - me.z) < 6);
   player.update(dt, rest);
+  if (player.riding) convoy.block(player.steed, HORSE.radius);
+  convoy.block(me, player.riding ? HORSE.radius : 0.35);
   crowd.update(dt, net, me);
   folk.update(dt, me);
+  convoy.update(dt, me);
   loot.update(dt, shared.time.value, night, me);
   tree.show(!map.isOpen && !loot.bag.isOpen && !loot.store.isOpen);
   const mates = roster.friends();
@@ -352,7 +357,8 @@ function frame(now) {
   if (here !== place) ui.place((place = here));
   const busy = map.isOpen || loot.bag.isOpen || loot.store.isOpen || tree.isOpen, own = [...loot.graves.values()].filter((g) => g.own);
   compass.update(dt, { me, friends: mates, graves: own, job: loot.board.mark, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, riding: player.riding, hidden: busy || !!document.querySelector('.death'), project: (x, z) => eye.screen(lead.set(x, height(x, z) + 1, z)) });
-  if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: mates, job: loot.board.mark, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, graves: [...loot.graves.values()].filter((g) => g.own), known });
+  compass.wagon = convoy.mark;
+  if (map.isOpen) map.update({ wagon: convoy.mark, me: { x: me.x, z: me.z, face: me.face }, friends: mates, job: loot.board.mark, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, graves: [...loot.graves.values()].filter((g) => g.own), known });
   if (steps && !steps.over) steps.update(dt, newcomer(busy));
   if (input.take('bag') && !tree.isOpen) loot.toggle();
 
@@ -382,5 +388,5 @@ function guide(xp) {
 function begin() {
   last = performance.now() / 1000;
   renderer.setAnimationLoop(frame);
-  if (location.hash === '#dev') window.game = { ambient, loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
+  if (location.hash === '#dev') window.game = { ambient, convoy, loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }

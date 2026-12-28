@@ -351,7 +351,7 @@ function discover(c, p, boxes) {
 }
 
 function marks(c, state, pixels, cache) {
-  const {me, friends, graves, roamer, job} = state;
+  const {me, friends, graves, roamer, job, wagon} = state;
   let i = 0, dirty = false;
   function check(value) {
     if (cache[i] !== value) dirty = true;
@@ -371,6 +371,8 @@ function marks(c, state, pixels, cache) {
   if (roamer) point(roamer);
   check(job?.name);
   if (job) point(job);
+  check(!!wagon);
+  if (wagon) point(wagon);
   if (!dirty && i === cache.length) return;
   cache.length = i;
   c.clearRect(-HALF, -HALF, size, size);
@@ -391,6 +393,11 @@ function marks(c, state, pixels, cache) {
     c.fillStyle = '#7a4b12';
     circle(c, roamer.x/unit, roamer.z/unit, 5, true);
     c.fillText('Торговец', roamer.x/unit, roamer.z/unit-12);
+  }
+  if (wagon) {
+    c.fillStyle = '#3d372d';
+    c.fillRect(wagon.x/unit-7, wagon.z/unit-5, 14, 10);
+    c.fillText(wagon.name, wagon.x/unit, wagon.z/unit-12);
   }
   if (job) {
     c.fillStyle = '#a63a14';

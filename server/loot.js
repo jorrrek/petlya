@@ -21,6 +21,8 @@ const LOOT = {
   cutter: { weapon: 0.09, hand: 'blade', goods: { hide: [0.35, 1, 1], ash: [0.2, 1, 1] } },
   dead: { weapon: 0.05, goods: { ash: [0.85, 1, 2], bone: [0.3, 1, 1] } },
   brute: { weapon: 0.6, luck: 0.8, goods: { ash: [1, 3, 5], hide: [1, 1, 3], bone: [1, 1, 3] } },
+  rider: { weapon: 0.14, luck: 0.3, hand: 'blade', goods: { hide: [0.7, 1, 2], ash: [0.3, 1, 1] } },
+  raider: { weapon: 0.14, luck: 0.3, hand: 'gun', goods: { hide: [0.7, 1, 2], ash: [0.3, 1, 1] } },
   hangman: { weapon: 1, luck: 5, least: 3, goods: { ash: [1, 8, 12], brand: [1, 1, 1] } },
 };
 const PITY = 14; // kills without a weapon after which some plain one is certain
@@ -150,17 +152,17 @@ export class Loot {
 
   /** An enemy died. Good things happen more often at night, in the Cursed Lands and to those who are being hunted. */
   fallen(f, by) {
-    const p = by && this.players.get(by.id), table = LOOT[f.kind];
+    const p = by && this.players.get(by.id), table = LOOT[f.was ?? f.kind];
     if (!p || !table) return;
     const { h } = this.realm.how, hand = h === 'charm' ? null : h;
     if (hand) { const w = p.own[hand]; if (!isRust(w)) w.story.kills++; }
     p.own.kills++;
-    scatter(this, f, f.kind === 'hangman' ? 8 : f.kind === 'brute' ? 4 : f.elite ? 3 : 1);
+    scatter(this, f, f.kind === 'hangman' ? 8 : f.kind === 'brute' ? 4 : f.elite ? 3 : f.was || f.k?.mounted ? 2 : 1);
     const greedy = p.build.blade.curse === 'greed' || p.build.gun.curse === 'greed', luck = (table.luck ?? 0) + this.luckOf(p) + (f.z < CURSED_Z ? 0.7 : 0) + (f.hunts ? 1 : 0) + (f.elite ? ELITE.luck : 0), chance = f.elite ? Math.max(ELITE.weapon, table.weapon) : table.weapon;
     const sure = p.own.dry >= PITY;
     if (sure || this.rand() < chance * (this.night ? 1.4 : 1) * (greedy ? 2 : 1) * (f.hunts ? 2 : 1)) {
       p.own.dry = 0;
-      this.lay({ item: this.weapon(f.kind, f, luck, table.hand, table.least) }, f);
+      this.lay({ item: this.weapon(f.k?.thrown ?? f.kind, f, luck, table.hand, table.least) }, f);
     } else p.own.dry++;
     const goods = {};
     for (const [g, [chance, a, b]] of Object.entries(table.goods)) if (this.rand() < chance) goods[g] = (a + Math.floor(this.rand() * (b - a + 1))) * (greedy ? 2 : 1);

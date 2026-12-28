@@ -46,7 +46,7 @@ export const TREE = {
 export const MOST_LEVEL = 18;
 /** Experience for the next level after `level`. */
 export const toNext = (level) => 60 + level * 38;
-export const WORTH = { coyote: 7, gunman: 13, cutter: 13, dead: 10, brute: 60, hangman: 520 };
+export const WORTH = { coyote: 7, gunman: 13, cutter: 13, dead: 10, brute: 60, hangman: 520, rider: 20, raider: 20 };
 
 /** { level, left: experience towards the next one, next } for a total of experience. */
 export function levelOf(xp) {

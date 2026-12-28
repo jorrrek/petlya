@@ -16,6 +16,7 @@ const GROUPS = {
   bandits: (n) => Array.from({ length: n }, (_, i) => (i % 3 === 1 ? 'cutter' : i % 3 === 2 && n > 3 ? 'cutter' : 'gunman')),
   dead: (n) => Array(n).fill('dead'),
   coyotes: (n) => Array(n).fill('coyote'),
+  riders: (n) => Array.from({ length: n }, (_, i) => (i % 2 ? 'raider' : 'rider')),
   brute: () => ['brute'],
 };
 
@@ -78,8 +79,8 @@ export class Wild {
     for (let i = 0; i < 8; i++) {
       const a = ahead + (this.rand() - 0.5) * (speed > 2 ? 1.9 : 6.28), far = 46 + this.rand() * 16 + speed * 0.6, x = p.x + Math.sin(a) * far, z = p.z + Math.cos(a) * far;
       if (Math.max(Math.abs(x), Math.abs(z)) > EDGE - 8 || Math.hypot(x - PLACES.town.x, z - PLACES.town.z) < 79 || people.some((q) => Math.hypot(q.x - x, q.z - z) < HIDDEN + 4)) continue;
-      const cursed = z < CURSED_Z, roll = this.rand(), kind = hunts ? 'bandits' : night || cursed ? (roll < 0.65 ? 'dead' : 'coyotes') : roll < 0.55 ? 'bandits' : 'coyotes';
-      const s = { id: 'passing', passing: true, kind, x, z, r: 3, count: hunts ? [3, 4] : [2, 4], when: 'any', at: { x, z }, pack: null, free: 0 };
+      const cursed = z < CURSED_Z, roll = this.rand(), kind = hunts ? 'bandits' : night || cursed ? (roll < 0.65 ? 'dead' : 'coyotes') : roll < (p.riding ? 0.3 : 0.12) ? 'riders' : roll < 0.6 ? 'bandits' : 'coyotes'; // whoever rides is met by those who ride
+      const s = { id: 'passing', passing: true, kind, x, z, r: 3, count: hunts ? [3, 4] : kind === 'riders' ? [2, 2] : [2, 4], when: 'any', at: { x, z }, pack: null, free: 0 };
       // They walk through the place where he is now, and on.
       this.gather(s, { points: [[x, z], [p.x + (this.rand() - 0.5) * 10, p.z + (this.rand() - 0.5) * 10], [clamp(p.x - Math.sin(a) * 60, 9 - EDGE, EDGE - 9), clamp(p.z - Math.cos(a) * 60, 9 - EDGE, EDGE - 9)]], loop: false, brisk: true }, 0, 1);
       if (hunts) for (const f of s.pack.members) Object.assign(f, { hunts: true, target: p.id });

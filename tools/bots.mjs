@@ -20,13 +20,13 @@ export const SKILLS = {
   master: { react: 0.22, miss: 0.02, greed: 0.05, early: 0.035, smart: 1, dither: 0.06 },
 };
 export const FIGHTS = {
-  coyotes: [['coyote', 4]], gunmen: [['gunman', 1], ['cutter', 2]], posse: [['gunman', 2], ['cutter', 2]], dead: [['dead', 5]], brute: [['brute', 1]], hangman: [['hangman', 1]],
+  coyotes: [['coyote', 4]], gunmen: [['gunman', 1], ['cutter', 2]], posse: [['gunman', 2], ['cutter', 2]], dead: [['dead', 5]], riders: [['rider', 1], ['raider', 1]], brute: [['brute', 1]], hangman: [['hangman', 1]],
 };
 // Pack trials use ordinary bodies. The boss needs the parts and rope simulation in fight().
 export const packs = Object.keys(FIGHTS).filter(name => name !== 'hangman');
 
 export function alarm(ride, f, alive) {
-  const fear = { coyote: .7, gunman: .4, cutter: .6, dead: 1, brute: 1.7 };
+  const fear = { coyote: .7, gunman: .4, cutter: .6, dead: 1, brute: 1.7, rider: .4, raider: .4 };
   const threats = alive.filter(v => Math.hypot(v.x-ride.x,v.z-ride.z)<18)
     .map(v => ({ x:v.x, z:v.z, k:fear[v.kind]*(v.act >= ACT.strike ? 1.6 : 1) }));
   return { threats, brave:f.traits.curses.has('shy') ? .45 : 1 };
@@ -180,7 +180,7 @@ export function decide(h, foes, q, r, t, aims = foes) {
   if (h.lost > 0) { h.lost -= 1 / HZ; intent.x = -to.x * 0.4 - to.z * h.strafe * 0.6; intent.z = -to.z * 0.4 + to.x * h.strafe * 0.6; intent.held = false; return intent; }
   if (!f.act && f.chainFor <= 0 && r() < q.dither / HZ * 2.5) h.lost = 0.3 + r() * 0.5;
   // Bullets: run across the line of fire.
-  const shooter = foes.find((v) => v.kind === 'gunman' && v.act >= ACT.strike && v.t > q.react);
+  const shooter = foes.find((v) => FOES[v.kind].shooter && v.act >= ACT.strike && v.t > q.react);
 
   const w = BLADES[f.build.blade.type], g = GUNS[f.build.gun.type], calm = !foes.some((v) => v.act >= ACT.strike && Math.hypot(v.x - me.x, v.z - me.z) < 6);
   if (f.hp < 45 && f.heals > 0 && f.hp < 100 - f.scar - 15 && (calm || q.greed > 0.5) && d > 3) { intent.heal = true; return intent; }

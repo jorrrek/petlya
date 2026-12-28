@@ -68,7 +68,7 @@ async function connect(token) {
   return { ws, token, say, seen, until };
 }
 
-const types = `join s wake knell hit strike caught loose do chat team pick open dig equip throw reforge graft
+const types = `join s cargo wake knell hit strike caught loose do chat team pick open dig equip throw reforge graft
   ask offer accept undeal died pay cancelPay switchMount toss grab board takeJob leaveJob payJob debug letgo raise tie untie wares buy
   sell barter ping gift boss learn summon hello enter leave back w foe bullet rope hurt dead gear loot drop
   taken opened grave dug lost asked bag paid mountKind note pong struck pool down raised growth roamer chatSlow`.split(/\s+/);

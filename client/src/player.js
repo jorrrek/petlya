@@ -20,7 +20,7 @@ import { arm } from './outfit.js';
 const GUN_NAMES = { revolver: 'Револьвер', pistols: 'Пара', sawnoff: 'Обрез', musket: 'Мушкет' };
 const HEIGHT = 1.75, SADDLE = 2.5; // how high the head is, for blades that pass above it
 const NOTHING = { x: 0, z: 0 };
-const SCARY = { coyote: 0.7, gunman: 0.4, cutter: 0.6, dead: 1, brute: 1.7, hangman: 2.8 }; // to a horse
+const SCARY = { coyote: 0.7, gunman: 0.4, cutter: 0.6, dead: 1, brute: 1.7, hangman: 2.8, rider: 0.4, raider: 0.4 }; // to a horse
 const A = new THREE.Vector3(), B = new THREE.Vector3();
 
 /** game: { kit, scene, sex, build, input, audio, fx, ui, net, foes, eye, motes, height, horse, dust } */

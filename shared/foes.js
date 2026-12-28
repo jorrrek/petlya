@@ -62,6 +62,27 @@ export const FOES = {
 
 FOES.hangman = HANGMAN;
 
+/**
+ * Riders. A horse cannot step aside or stand and trade blows, so they fight in passes: round at a trot, then in.
+ * The sabre is in the right hand and only that side of the horse is dangerous. Enough blows at once throw the man
+ * from the saddle, and then he is the ordinary bandit named in `thrown`.
+ * They stand last in the table: the number of a kind goes over the wire.
+ */
+const MOUNTED = { body: 'man', mounted: true, r: 0.7, h: 2.6, walk: 3, run: 9.2, trot: 5.6, accel: 5.5, turn: 7, sight: 30, leash: 95, strikers: 2, stagger: 1.7 };
+FOES.rider = {
+  ...MOUNTED, name: 'Конный резак', thrown: 'cutter', hp: 75, poise: 34, orbit: [6, 9], pause: [0.3, 1.2],
+  strikes: [
+    { move: 'slashUp', shape: 'body', r: 0.72, ahead: 0.55, side: -1.3, wind: 0.85, lock: 0.24, cut: 0.26, rest: 0.45, near: 6, far: 18, cone: 22, go: [0, 0, 0], turn: 2, dmg: 24, scar: 12, push: 2.4, weight: 3, heavy: true },
+    { move: 'slashBack', shape: 'body', r: 0.66, ahead: 0.3, side: -1.2, wind: 0.55, lock: 0.16, cut: 0.2, rest: 0.8, near: 0, far: 2.9, cone: 180, go: [0, 0, 0], turn: 2, dmg: 12, scar: 4, push: 0, weight: 2 },
+  ],
+};
+FOES.raider = {
+  ...MOUNTED, name: 'Конный стрелок', thrown: 'gunman', hp: 60, poise: 28, orbit: [7, 10], pause: [0.5, 1.4], shooter: true,
+  strikes: [
+    { move: 'aim', shape: 'gun', shots: 2, gap: 0.5, wind: 0.75, lock: 0.14, cut: 0.6, rest: 1.4, near: 4, far: 19, cone: 25, go: [0, 0, 0], turn: 5, turnCut: 2.4, dmg: 9, scar: 0, push: 0, weight: 3, speed: 34 },
+  ],
+};
+
 /** One that has outlived its pack: bigger, harder to stop, with something worth taking. No other enemy is ever stronger than its kind. */
 export const ELITE = { hp: 2.2, poise: 1.7, bite: 1.2, scale: 1.14, luck: 1.5, chance: 0.08 };
 
@@ -93,7 +114,7 @@ export function strikeTouches(kind, s, wind, t0, t1, foe, x, z, radius, tall = 1
   const scale = FOES[kind].scale ?? 1, sin = Math.sin(foe.face), cos = Math.cos(foe.face), ox = x - foe.x, oz = z - foe.z;
   // Into the body's own frame: +z ahead, +x to its left.
   const lx = (ox * cos - oz * sin) / scale, lz = (ox * sin + oz * cos) / scale, reach = radius / scale;
-  if (s.shape === 'body') return Math.hypot(lx, lz - s.ahead) < s.r + reach;
+  if (s.shape === 'body') return Math.hypot(lx - (s.side ?? 0), lz - s.ahead) < s.r + reach;
   if (FOES[kind].boss) return shapeTouches(s, wind, t0, t1, foe.mirror && s.club ? -lx : lx, lz, reach);
   if (s.shape !== 'blade') return false;
   const path = SWINGS[FOES[kind].body][s.move], n = path.length - 1;
