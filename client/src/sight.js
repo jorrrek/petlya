@@ -62,8 +62,7 @@ export function createSight(eye, input) {
     ctx.beginPath();
     ctx.arc(endpoint.x, endpoint.y, 3.5, 0, 2 * Math.PI);
     ctx.fill();
-    if (!thumb) return; // the mouse carries its own crosshair, see reticle.js
-    const { x, y } = project(angle, Math.min(3, end));
+    const { x, y } = thumb ? project(angle, Math.min(3, end)) : input.aim;
     ctx.beginPath();
     ctx.arc(x, y, 9, 0, 2 * Math.PI);
     for (const sign of [-1, 1]) {

@@ -27,7 +27,24 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
   hud.hidden = true;
   hud.innerHTML = `
     <button class="purse" title="Бросить монету (G)" aria-label="Бросить монету">
-      <i class="filled" aria-hidden="true"></i>
+      <svg class="purse-hide" viewBox="0 0 96 78" aria-hidden="true">
+        <defs>
+          <linearGradient id="hide" x2="0.22" y2="1">
+            <stop stop-color="#b07c48"/><stop offset=".46" stop-color="#6c3e22"/><stop offset="1" stop-color="#2a180f"/>
+          </linearGradient>
+          <linearGradient id="brass">
+            <stop stop-color="#884918"/><stop offset=".35" stop-color="#ffdc8c"/>
+            <stop offset=".74" stop-color="#bd7834"/><stop offset="1" stop-color="#61300e"/>
+          </linearGradient>
+        </defs>
+        <path d="M17 17 Q9 7 28 9 L38 5 48 9 59 5 72 9 Q87 8 79 19 C95 43 90 68 70 72 Q48 78 26 72 C6 68 1 43 17 17Z" fill="url(#hide)" stroke="#21150f" stroke-width="2"/>
+        <path d="M17 22 Q1 65 34 71 M79 22 Q95 65 62 71" fill="none" stroke="#be8754" stroke-dasharray="3 3"/>
+        <path d="M21 15 Q48 6 75 15 C90 55 70 57 48 57 S6 55 21 15" fill="#1e130d" stroke="#442613" stroke-width="4"/>
+        <path d="M15 19 Q46 5 81 19 M18 51 Q48 63 78 51" fill="none" stroke="url(#brass)" stroke-width="3"/>
+        <path d="M16 20 Q0 25 6 41 L3 47 M80 20 Q94 25 90 40 L93 45" stroke="#bc864c" stroke-width="2" fill="none"/>
+        <path d="M48 51 l7 6 -7 7 -7 -7Z" fill="url(#brass)" stroke="#462512"/>
+      </svg>
+      <span class="purse-leather" aria-hidden="true">${'<i></i>'.repeat(PURSE)}</span>
       <span class="purse-count"></span>
     </button>
     <div class="den-sign">
@@ -45,13 +62,25 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
   otherSign.hidden = true;
   otherSign.querySelector('.den-price').remove();
   hud.append(otherSign);
-  const coin = purse.querySelector('i'), hint = sign.querySelector('span');
+  const held = find('.purse-leather'), hint = sign.querySelector('span');
+  // Stagger the four rows so that the purse fills from the bottom up.
+  const positions = [[22,36,50,64], [16,29,42,55,68], [15,27,39,51,63,75], [20,33,46,59,72]];
+  let slot = 0;
+  positions.forEach((xs, row) => xs.forEach((x, col) => {
+    const node = held.children[slot++];
+    node.style.left = (x - 4) + 'px';
+    node.style.top = (39 - row * 9 + (col % 2) * 2) + 'px';
+    node.style.rotate = ((slot * 23) % 46 - 13) + 'deg';
+    node.style.zIndex = 5 - row;
+  }));
   let own, paid = 0, paying = false, next = 0, ready = 0, pulse = 0;
 
   function display() {
     const n = Math.max(0, own.coins - paid);
-    label.textContent = n + ' из ' + PURSE;
+    label.textContent = n + ' / ' + PURSE;
+    purse.classList.toggle('has-gold', n > 0);
     purse.setAttribute('aria-label', `Монеты: ${n} из ${PURSE}. Бросить монету`);
+    for (let i = 0; i < PURSE; i++) held.children[i].classList.toggle('filled', i < n);
     for (let i = 0; i < stall.price; i++) dots.children[i].classList.toggle('filled', i < paid);
     hint.textContent = own.coins < stall.price ? 'Не хватает монет: ' + (stall.price - own.coins) :
       input.touch ? 'Удерживай кнопку покупки' : 'Удерживай F · купить';
@@ -73,7 +102,7 @@ export function createMarket({ root, scene, height, ui, audio, net, send, input,
 
   function payment(n) {
     if (n > paid && n <= stall.price && own.coins >= n) {
-      fly(coin, dots.children[n - 1]);
+      fly(held.children[own.coins - n], dots.children[n - 1]);
       audio.coin({ near: 1 });
     }
     paid = n;

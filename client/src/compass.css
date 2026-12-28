@@ -1,10 +1,10 @@
 .compass {
   position: absolute;
-  top: var(--top);
+  top: calc(var(--top) + 98px);
   right: var(--right);
   z-index: 3;
-  width: 116px;
-  height: 116px;
+  width: 156px;
+  height: 156px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -40,5 +40,6 @@
 .lead.down { color: #f08b7e; }
 .lead.down i { background: #d8483c; animation: lead-call 0.8s ease-in-out infinite alternate; }
 @keyframes lead-call { from { opacity: 0.45; } }
-.touch .compass { top: calc(var(--top) - 4px); right: auto; left: calc(var(--left) + 276px); width: 68px; height: 68px; }
+.touch .compass { top: calc(var(--top) - 4px); right: auto; left: calc(var(--left) + 278px); width: 84px; height: 84px; }
 @media (prefers-reduced-motion: reduce) { .lead.down i { animation: none; } }
+.touch .pool { margin-left: 150px; }

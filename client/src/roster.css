@@ -13,51 +13,46 @@
 /* The word about somebody standing close: under the corner row. */
 .team-invite {
   position: absolute;
-  top: calc(var(--top) + 58px);
+  top: calc(var(--top) + 50px);
   left: var(--left);
   z-index: 5;
   max-width: min(360px, 92vw);
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 0;
-  text-shadow: 0 1px 2px #000, 0 0 5px #000;
+  background: #11100ff2;
+  padding: 4px;
+  border-left: 2px solid var(--brass);
   font: 16px var(--narrow);
   pointer-events: auto;
 }
-.team-invite span { padding: 0 6px 0 0; overflow-wrap: anywhere; }
-.team-invite button { min-height: 32px; padding: 3px 11px; border: 1px solid rgb(195 185 165 / 0.65); border-radius: 3px; background: var(--shade); color: var(--bone); font: 16px var(--narrow); cursor: pointer; touch-action: manipulation; }
+.team-invite span { padding: 0 5px; overflow-wrap: anywhere; }
+.team-invite button { min-height: 40px; padding: 4px 11px; border: 1px solid var(--iron); background: #101113dc; color: var(--bone); font: 16px var(--narrow); cursor: pointer; touch-action: manipulation; }
 .team-invite.incoming button:first-of-type, .team-invite button:hover { color: #ffdb96; border-color: #bf9157; }
-.touch .team-invite { top: calc(var(--top) + 80px); }
-.touch .team-invite button { min-height: 40px; }
-.has-party .team-invite { top: calc(var(--top) + 190px); }
+.touch .team-invite { top: calc(var(--top) + 196px); }
 .touch .has-party .team-invite { top: auto; bottom: calc(var(--bottom) + 8px); left: 30%; }
 
 .duel {
   position: absolute;
   left: 50%;
-  top: calc(var(--top) - 4px);
+  top: var(--top);
   transform: translateX(-50%);
+  background: #100e0bea;
+  border: 1px solid #816441;
+  padding: 8px 14px;
   pointer-events: auto;
   z-index: 9;
-  width: min(420px, 52vw);
+  width: min(330px, 58vw);
   text-align: center;
   font: 16px var(--narrow);
-  color: var(--light);
-  text-shadow: 0 1px 2px #000, 0 0 5px #000;
 }
-.duel strong { display: block; overflow-wrap: anywhere; font: 400 19px/1.25 var(--serif); }
-.duel button { min-height: 32px; margin: 6px 3px 0; padding: 3px 14px; border: 1px solid rgb(195 185 165 / 0.65); border-radius: 3px; background: var(--shade); cursor: pointer; }
-.duel button:first-of-type { border-color: var(--gold); }
-.duel-bars { display: flex; gap: 12px; margin-top: 5px; }
-.duel-bars[hidden] { display: none; }
-.duel-bars span { flex: 1; height: 5px; background: var(--shade); }
-.duel-bars i { display: block; height: 100%; background: var(--light); transform-origin: right; transition: transform 0.12s; }
-.duel-bars span + span i { background: var(--red); transform-origin: left; }
-.touch .duel { top: calc(var(--top) + 56px); }
-.touch .duel button { min-height: 40px; }
+.duel strong { display: block; overflow-wrap: anywhere; }
+.duel button { background: #241a12; border: 1px solid #866d4e; padding: 4px 14px; cursor: pointer; margin: 4px; }
+.duel button:first-of-type { color: #efc579; }
+.duel meter { width: 46%; margin: 0 2%; }
 
 .duel:not([hidden]) ~ .team-invite { display: none; }
+#ui:has(.duel:not([hidden])) .stealth-meter { top: calc(var(--top) + 99px); }
 @media (max-width: 640px) {
   .roster .rows > div { gap: 5px; padding: 3px; flex-wrap: wrap; }
   .roster .rows .act { padding-inline: 8px; }

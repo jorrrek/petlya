@@ -2,11 +2,11 @@
   position: absolute;
   z-index: 4;
   left: var(--left);
-  bottom: calc(var(--bottom) + 46px);
+  bottom: clamp(110px, 18dvh, 185px);
   width: clamp(330px, 34vw, 480px);
   pointer-events: none;
   color: #f5f1e8;
-  font: clamp(15px, 1.2vw, 18px)/1.3 var(--narrow);
+  font: clamp(16px, 1.35vw, 20px)/1.28 var(--narrow);
   text-shadow: 0 1px 3px #000, 0 0 5px #000;
   overflow-wrap: anywhere;
 }
@@ -23,7 +23,8 @@
 }
 .chat-feed > div {
   flex: none;
-  padding: 1px 0;
+  padding: 2px 12px;
+  background: linear-gradient(90deg, #090a0ccc, #090a0c88 72%, transparent);
   animation: chat-arrive 180ms ease-out;
   white-space: nowrap;
   overflow: hidden;
@@ -100,7 +101,8 @@
   min-height: 46px;
   padding: 0;
   font: 14px var(--narrow);
-  background: none;
+  background: rgb(14 15 17 / 0.82);
+  border: 1px solid var(--iron);
 }
 @media (any-pointer: coarse) {
   .chat .chat-open { display: block; }

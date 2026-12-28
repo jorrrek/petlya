@@ -19,30 +19,38 @@
 }
 .market button:hover { border-color: #efc579; }
 .market button:disabled { color: #aa9983; }
-/* Money: a coin and a figure, to the left of the piece of the map. */
 .market .purse {
   position: absolute;
-  top: calc(var(--top) - 7px);
-  right: calc(var(--right) + 130px);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 0;
-  border: none;
+  top: var(--top);
+  right: var(--right);
   background: transparent;
-  color: var(--light);
-  text-shadow: 0 1px 2px #000, 0 0 5px #000;
+  border: none;
+  padding: 0;
+  width: 96px;
+  height: 87px;
+  filter: drop-shadow(0 3px 4px #000b);
 }
+.purse-hide, .purse-leather { position: absolute; inset: 0; width: 96px; height: 78px; }
+.purse-leather { isolation: isolate; }
+.purse-leather::before {
+  content: '';
+  position: absolute;
+  inset: 13px 15px 25px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 70%, #ffb5306b, transparent 70%);
+  opacity: 0;
+  transition: opacity .25s;
+}
+.has-gold .purse-leather::before { opacity: 1; }
 .market i { display: block; width: 12px; height: 12px; border-radius: 50%; }
-.market .purse i { width: 14px; height: 14px; }
-.market .flying-gold { position: absolute; width: 14px; height: 14px; }
+.purse-leather i, .market .flying-gold { position: absolute; width: 14px; height: 14px; }
 .market .filled, .market .flying-gold {
   position: relative;
   border: 1px solid #ffdc7f;
   background: linear-gradient(135deg, #fff4ad 8%, #ffa82a 35%, #ae5107 69%, #ffd669 92%);
   box-shadow: inset 0 0 0 1px #a4551266, 0 1px 0 1px #723407, 0 0 6px #ffae2c99;
 }
-.market .flying-gold { position: absolute; }
+.market .purse-leather .filled, .market .flying-gold { position: absolute; }
 .market .filled::after, .market .flying-gold::after {
   content: '';
   position: absolute;
@@ -50,7 +58,21 @@
   background: #fff4ae;
   clip-path: polygon(50% 0, 62% 36%, 100% 50%, 62% 64%, 50% 100%, 38% 64%, 0 50%, 38% 36%);
 }
-.purse-count { white-space: nowrap; }
+.purse-count {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 62px;
+  padding: 1px 8px;
+  white-space: nowrap;
+  font-weight: bold;
+  letter-spacing: .07em;
+  color: #ffeab0;
+  border: 1px solid #926431;
+  border-radius: 12px;
+  background: linear-gradient(#382516, #18120e);
+}
 .den-sign {
   position: absolute;
   display: grid;
@@ -66,9 +88,9 @@
 .den-sign span { font-size: 15px; }
 .den-price { display: flex; gap: 4px; }
 .den-price i { border: 1px solid #f3c477; background-color: #1d140b9e; }
-.market .change-mount, .market .grab { position: absolute; top: calc(var(--top) + 126px); right: var(--right); min-height: 40px; }
+.market .change-mount, .market .grab { position: absolute; top: calc(var(--top) + 96px); right: var(--right); min-height: 40px; }
 .market .dev-open, .dev-tools { position: absolute; }
-.market .dev-open { top: var(--top); right: calc(var(--right) + 214px); opacity: 0.7; font-size: 14px; }
+.market .dev-open { top: var(--top); right: calc(var(--right) + 112px); opacity: 0.7; font-size: 14px; }
 .dev-tools { right: var(--right); top: calc(var(--top) + 44px); }
 .dev-tools {
   width: min(358px, 94vw);
@@ -90,7 +112,7 @@
 .dev-tools strong, .dev-tools small { grid-column: 1 / -1; }
 .dev-tools small { font-size: 15px; }
 @media (any-pointer: coarse) {
-  .market .purse { top: calc(var(--top) + 6px); right: calc(var(--right) + 66px); font-size: 14px; }
+  .market .purse { right: calc(var(--right) + 60px); transform-origin: top right; scale: .72; }
   .market .change-mount, .market .grab { top: calc(var(--top) + 62px); right: calc(var(--right) + 148px); }
   .market .dev-open { right: calc(var(--right) + 138px); }
   .dev-tools {
