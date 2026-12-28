@@ -41,6 +41,58 @@ test('revolver taps spend one round each and hit only the first body', () => {
   hits.forEach(h => close(h.dmg, 17 * ROUND.hot));
 });
 
+const sights = { precise: true, aim: { x: 0, z: 1 } };
+test('sighting holds fire, signals once and prepares exactly one revolver shot', () => {
+  const { f, run, shots, hits, events } = range();
+  const rounds = f.drum.length;
+  run(70, sights);
+  assert.equal(f.drum.length, rounds);
+  assert.equal(events.filter(e => e === 'steady').length, 1);
+  run(1, { ...sights, ...hold });
+  assert.equal(f.focus, 0);
+  assert.equal(f.drum.length, rounds - 1);
+  assert.equal(shots[0].aimed, true);
+  close(hits[0].dmg, GUNS.revolver.dmg * ROUND.hot * GUNS.revolver.aimed);
+  run(30);
+  run(12, tap);
+  assert.equal(shots[1].aimed, false);
+});
+
+test('a prepared musket fires on the click without a second wait', () => {
+  const { f, run, shots } = range('musket');
+  run(28, sights);
+  assert.equal(f.focus, 1);
+  run(1, { ...sights, ...tap });
+  assert.equal(shots.length, 1);
+  assert.equal(shots[0].aimed, false);
+  assert.equal(f.drum.length, 0);
+});
+
+test('lowering the sights, rolling and switching weapons cancel focus', () => {
+  for (const action of [{}, { ...sights, roll: true }, { ...sights, swap: true }]) {
+    const { f, run, shots } = range();
+    run(18, sights);
+    assert.ok(f.focus > 0 && f.focus < 1);
+    run(1, action);
+    assert.equal(f.focus, 0);
+    assert.equal(shots.length, 0);
+  }
+  const empty = range('revolver', [], 0);
+  empty.run(60, sights);
+  assert.equal(empty.f.focus, 0);
+});
+
+test('dragging on touch holds the charged revolver until release', () => {
+  const { f, run, shots } = range();
+  const drag = { ...sights, loose: true };
+  run(60, { ...drag, ...hold });
+  assert.equal(shots.length, 0);
+  assert.equal(f.focus, 1);
+  run(1, drag);
+  assert.equal(shots[0].aimed, true);
+  assert.equal(f.focus, 0);
+});
+
 test('revolver holds steady until release', () => {
   const { run, events, shots, hits } = range();
   run(39, hold);
