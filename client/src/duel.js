@@ -4,11 +4,11 @@ export function createDuel(root, net, ui, player, crowd, audio) {
   const panel = document.createElement('section');
   panel.className = 'duel';
   panel.hidden = true;
-  panel.innerHTML = `<strong></strong><div><meter min="0" max="100"></meter><meter min="0" max="100"></meter></div>
+  panel.innerHTML = `<strong></strong><div class="duel-bars"><span><i></i></span><span><i></i></span></div>
     <button>Принять</button><button>Отказаться</button>`;
   root.append(panel);
   const title = panel.querySelector('strong'), bars = panel.querySelector('div');
-  const [mine, theirs] = panel.querySelectorAll('meter'), [yes, no] = panel.querySelectorAll('button');
+  const [mine, theirs] = panel.querySelectorAll('i'), [yes, no] = panel.querySelectorAll('button');
   let duel, start, enabled = false, previous;
   const say = (action, data) => net.send({ t: 'duel', id: duel?.id, action, ...data });
   yes.onclick = () => { yes.blur(); say('accept'); };
@@ -29,11 +29,12 @@ export function createDuel(root, net, ui, player, crowd, audio) {
       start = performance.now() + m.delay;
       previous = null;
       panel.hidden = false;
+      panel.dataset.state = m.state;
       yes.hidden = m.state !== 'invite';
       no.textContent = m.state === 'invite' ? 'Отказаться' : m.state === 'fight' ? 'Сдаться' : 'Отменить';
       bars.hidden = m.state !== 'fight';
-      mine.value = m.hp;
-      theirs.value = m.rival;
+      mine.style.transform = `scaleX(${m.hp / 100})`;
+      theirs.style.transform = `scaleX(${m.rival / 100})`;
       if (m.hit) {
         const { victim, dx, dz } = m.hit;
         const hero = victim === net.id ? player().hero : crowd.all.get(victim)?.hero;

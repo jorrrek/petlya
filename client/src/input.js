@@ -70,6 +70,12 @@ export function createInput(canvas) {
   }
   buttons.use.hidden = true;
   (document.getElementById('ui') ?? document.body).append(layer);
+  // What F would do right now, for those with a keyboard; a phone has a button for it.
+  const useKey = document.createElement('div'), useWord = document.createElement('span');
+  useKey.className = 'use-key';
+  useKey.hidden = true;
+  useKey.append(Object.assign(document.createElement('kbd'), { textContent: 'F' }), useWord);
+  layer.before(useKey);
 
   const press = (name) => pressed.set(name, performance.now());
 
@@ -310,11 +316,14 @@ export function createInput(canvas) {
     setUse(label) {
       const el = buttons.use;
       if (!label) {
-        if (!el.hidden) el.hidden = true;
+        if (!el.hidden) el.hidden = useKey.hidden = true;
         return;
       }
-      if (el.textContent !== label) el.textContent = label;
-      if (el.hidden) el.hidden = false;
+      if (el.textContent !== label) {
+        el.textContent = useWord.textContent = label;
+        useKey.classList.toggle('brief', label === 'Спешиться'); // true for the whole ride, so it is said once and goes
+      }
+      if (el.hidden) el.hidden = useKey.hidden = false;
     },
     show({ combat }) {
       layer.classList.toggle('no-combat', !combat);
@@ -331,6 +340,7 @@ export function createInput(canvas) {
       listeners.abort();
       releaseAll();
       layer.remove();
+      useKey.remove();
     },
   };
   return api;

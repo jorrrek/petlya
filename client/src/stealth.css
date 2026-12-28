@@ -1,27 +1,5 @@
-.stealth-meter {
-  position: absolute;
-  left: 50%;
-  top: var(--top);
-  transform: translateX(-50%);
-  display: grid;
-  justify-items: center;
-  font: bold 15px var(--narrow);
-  text-transform: uppercase;
-  letter-spacing: .15em;
-  color: #e7dcc1;
-  filter: drop-shadow(0 1px 3px #050403) drop-shadow(0 0 3px #050403);
-  pointer-events: none;
-  background: radial-gradient(ellipse, #13100b70, transparent 70%);
-  min-width: 154px;
-}
-.stealth-meter svg { width: 140px; }
-.stealth-meter g { transform-origin: 73px 20px; transition: transform .13s ease-out; }
-.stealth-meter[data-state="watch"], .stealth-meter[data-state="search"] { color: #ffc471; }
-.stealth-meter[data-state="seen"] { color: #ff8875; }
 .touch-layer .pad-sneak { --size: 46px; --dx: 167px; --dy: 17px; }
-.pad-sneak[aria-pressed="true"] { border-color: #edbe75; background: #50391cee; }
-.pad-sneak[aria-pressed="true"] svg { stroke: #ffd686; }
-@media (max-height: 490px) {
-  .stealth-meter { min-width: 106px; font-size: 13px; }
-  .stealth-meter svg { width: 100px; }
-}
+.pad-sneak[aria-pressed="true"] { border-color: var(--light); }
+.sneak-word[data-state="watch"] { color: #e9c06a; }
+.sneak-word[data-state="search"] { color: #f0904a; }
+.sneak-word[data-state="seen"] { color: #ff6a55; }

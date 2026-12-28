@@ -108,26 +108,32 @@ kbd {
 
 /* ---------- the row in the corner ---------- */
 
-.menu-row { position: absolute; top: var(--top); left: var(--left); z-index: 4; display: flex; gap: 4px; pointer-events: auto; }
+/* A drawing with its key, the word under them. No plates: the row is always there and must not call. */
+.menu-row { position: absolute; top: calc(var(--top) - 6px); left: calc(var(--left) - 8px); z-index: 4; display: flex; gap: 2px; pointer-events: auto; }
 .menu-open {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto;
   align-items: center;
-  gap: 7px;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-bottom-color: var(--iron);
-  background: rgb(14 15 17 / 0.82);
-  color: var(--bone);
-  font: 16px var(--narrow);
+  justify-content: start;
+  gap: 4px 6px;
+  min-width: 64px;
+  min-height: 52px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--light);
+  font: 15px/1 var(--narrow);
+  text-align: left;
+  text-shadow: 0 1px 2px #000, 0 0 5px #000;
   cursor: pointer;
   touch-action: manipulation;
 }
-.menu-open:hover { border-color: var(--bone); }
-.menu-open:active { background: #2b2a27; }
-.menu-open svg { display: none; }
-.menu-open .menu-badge { position: absolute; top: -7px; right: -5px; }
+.menu-open svg { width: 21px; height: 21px; fill: none; stroke: currentcolor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px #000); }
+.menu-open span { grid-column: 1 / -1; }
+.menu-open:hover { color: #fff; }
+.menu-open:active { opacity: 0.7; }
+.menu-open .menu-badge { position: absolute; top: -3px; left: 47px; min-width: 17px; height: 17px; padding: 0 4px; font-size: 12px; line-height: 17px; }
 
 /* ---------- small screens ---------- */
 
@@ -135,9 +141,9 @@ kbd {
 @media (pointer: coarse) { kbd { display: none; } }
 .touch :is(.menu-tab, .menu-open) kbd { display: none; }
 
-.touch .menu-row { gap: 4px; }
-.touch .menu-open { flex-direction: column; justify-content: center; gap: 1px; width: 48px; min-height: 46px; padding: 0; font-size: 12px; }
-.touch .menu-open svg { display: block; width: 21px; height: 21px; fill: none; stroke: currentcolor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.touch .menu-row { top: var(--top); left: var(--left); gap: 4px; }
+.touch .menu-open { grid-template-columns: 1fr; place-content: center; justify-items: center; gap: 4px; width: 48px; min-width: 0; min-height: 46px; padding: 0; font-size: 12px; }
+.touch .menu-open .menu-badge { left: 29px; }
 
 @media (max-height: 520px) {
   :root { --head: 48px; }

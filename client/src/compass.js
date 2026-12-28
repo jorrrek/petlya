@@ -51,7 +51,7 @@ function survey() {
 }
 
 export function createCompass(root, { phone, onOpen }) {
-  const box = document.createElement('button'), view = document.createElement('canvas'), arrows = document.createElement('div'), size = phone ? 84 : 156, ratio = Math.min(2, devicePixelRatio || 1);
+  const box = document.createElement('button'), view = document.createElement('canvas'), arrows = document.createElement('div'), size = phone ? 68 : 116, ratio = Math.min(2, devicePixelRatio || 1);
   box.type = 'button';
   box.tabIndex = -1;
   box.className = 'compass';
@@ -139,14 +139,13 @@ export function createCompass(root, { phone, onOpen }) {
     for (const [id, node] of leads) if (!seen.has(id)) { node.remove(); leads.delete(id); }
   }
   return {
-    update(dt, { me, friends, graves, roamer, job, riding, hidden, boss, project }) {
-      const off = hidden || (phone && boss);
-      if (box.hidden !== off) box.hidden = off;
+    update(dt, { me, friends, graves, roamer, job, riding, hidden, project }) {
+      if (box.hidden !== hidden) box.hidden = hidden;
       if (arrows.hidden !== hidden) arrows.hidden = hidden;
       if (hidden) return;
       span += ((riding ? 74 : 46) - span) * (1 - Math.exp(-1.6 * dt));
       lead(me, friends, project);
-      if (off || (due -= dt) > 0) return;
+      if ((due -= dt) > 0) return;
       due = 1 / 30;
       draw(me, me.face, friends, graves, roamer, job);
     },

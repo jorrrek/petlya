@@ -7,6 +7,7 @@ import { CAMPFIRE } from '../../shared/yard.js';
 import { ACT, FOES } from '../../shared/foes.js';
 import { HORSE } from '../../shared/move.js';
 import { CAMPS } from '../../shared/layout.js';
+import { PARRY } from '../../shared/fighter.js';
 import { DAY_LENGTH, PLACES, clamp, nightness, placeAt, smooth } from '../../shared/world.js';
 import { Horse } from './actors.js';
 import { Air, Mist, Motes } from './air.js';
@@ -224,7 +225,7 @@ const net = createNet(who, {
   },
 });
 
-const stealthMeter = createStealthMeter(document.getElementById('ui'), net);
+const stealthMeter = createStealthMeter(document.getElementById('ui'), net, ui.reticle);
 const duel = createDuel(document.getElementById('ui'), net, ui, () => player, crowd, audio);
 const roster = createRoster(document.getElementById('ui'), net, duel, () => player, () => map.isOpen || loot?.bag.isOpen || loot?.store.isOpen || tree.isOpen, map, ui);
 const tree = createTree(document.getElementById('ui'), net, { audio, blocked: () => !player || map.isOpen || loot.bag.isOpen || loot.store.isOpen, atFire: () => Math.hypot(player.me.x - CAMPFIRE.x, player.me.z - CAMPFIRE.z) < 8 });
@@ -271,6 +272,36 @@ function mood(dt, night, speed) {
   return heat > 0 ? tension : 0;
 }
 
+const footAt = new THREE.Vector3(), headAt = new THREE.Vector3();
+/** Whoever the cursor rests on; of a giant, the part of him. */
+function pointedAt({ x, y }) {
+  let best = null, least = 1;
+  const weigh = (far, reach, who) => { if (far / reach < least) { least = far / reach; best = who; } };
+  for (const o of foes.all.values()) {
+    if (!o.track.length || o.hidden || o.dead || o.act === ACT.dead) continue;
+    if (o.boss) {
+      for (const part of o.boss.card().parts) {
+        const at = eye.screen(o.boss.point(part.id, headAt));
+        if (at.seen) weigh(Math.hypot(at.x - x, at.y - y), 64, part);
+      }
+      continue;
+    }
+    const ground = height(o.x, o.z), a = eye.screen(footAt.set(o.x, ground, o.z)), b = eye.screen(headAt.set(o.x, ground + o.k.h, o.z));
+    if (!a.seen) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, k = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    weigh(Math.hypot(a.x + dx * k - x, a.y + dy * k - y), Math.max(26, Math.hypot(dx, dy) * 0.4), { name: FOES[o.kind].name, hp: o.hp ?? 1 });
+  }
+  return best;
+}
+let lookDue = 0;
+function crosshair(dt) {
+  const f = player.fighter, active = f.hp > 0 && !map.isOpen && !loot.bag.isOpen && !loot.store.isOpen && !tree.isOpen;
+  ui.reticle.update({ active, hp: f.hp, parry: f.act === 'parry' && f.t <= PARRY.window });
+  if ((lookDue -= dt) > 0) return;
+  lookDue = 1 / 15;
+  ui.reticle.target(active && !input.touch ? pointedAt(input.aim) : null);
+}
+
 function frame(now) {
   const raw = Math.max(0, now / 1000 - last), dt = Math.min(raw, 0.05), { me } = player;
   last = now / 1000;
@@ -303,6 +334,7 @@ function frame(now) {
   duel.update();
   roster.update();
   stealthMeter(me.sneaking && !map.isOpen && !loot.bag.isOpen);
+  crosshair(dt);
 
   if (night > 0.5 !== wasNight) { if (night > 0.5 && wasNight !== null) audio.bell(); wasNight = night > 0.5; }
   feet.set(me.x, me.z, player.riding ? Math.abs(player.steed.v) : Math.hypot(me.vx, me.vz), player.riding ? 1.9 : 1.1);
@@ -319,7 +351,7 @@ function frame(now) {
   const here = placeAt(me.x, me.z);
   if (here !== place) ui.place((place = here));
   const busy = map.isOpen || loot.bag.isOpen || loot.store.isOpen || tree.isOpen, own = [...loot.graves.values()].filter((g) => g.own);
-  compass.update(dt, { me, friends: mates, graves: own, job: loot.board.mark, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, riding: player.riding, hidden: busy || !!document.querySelector('.death'), boss: !!giant?.boss.awake, project: (x, z) => eye.screen(lead.set(x, height(x, z) + 1, z)) });
+  compass.update(dt, { me, friends: mates, graves: own, job: loot.board.mark, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, riding: player.riding, hidden: busy || !!document.querySelector('.death'), project: (x, z) => eye.screen(lead.set(x, height(x, z) + 1, z)) });
   if (map.isOpen) map.update({ me: { x: me.x, z: me.z, face: me.face }, friends: mates, job: loot.board.mark, roamer: folk.roamer && Math.hypot(folk.roamer.x - me.x, folk.roamer.z - me.z) < 130 ? folk.roamer : null, graves: [...loot.graves.values()].filter((g) => g.own), known });
   if (steps && !steps.over) steps.update(dt, newcomer(busy));
   if (input.take('bag') && !tree.isOpen) loot.toggle();
@@ -343,7 +375,7 @@ function newcomer(busy) {
 function guide(xp) {
   steps = createSteps({ say: (text) => ui.hint(text), touch: () => phone || input.touch, fresh: xp < 40 });
   if (!steps.over) return;
-  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Ctrl / X скрытность   C парирование   Q клинок / ствол   ПКМ парирование / прицел   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   G монета   T рядом   Shift+T всем');
+  ui.hint(input.touch ? null : 'WASD: идти   Мышь: удар, зажать сильный   ПКМ: парировать / целиться   Пробел: уклон / прыжок в седле   C: парировать   X: красться   Q: клинок / ствол   E R: приёмы   1: перевязать   H: конь   F: взять, в седло   G: монета   T: рядом   Shift+T: всем');
   setTimeout(() => ui.hint(null), 16000);
 }
 

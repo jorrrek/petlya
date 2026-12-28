@@ -2,6 +2,7 @@
 import '@fontsource/old-standard-tt/400.css';
 import '@fontsource/pt-sans-narrow/400.css';
 import '@fontsource/pt-sans-narrow/700.css';
+import { createReticle } from './reticle.js';
 
 const PLACE_MS = 3500;
 const FADE_MS = 1200;
@@ -13,7 +14,7 @@ const STING_MS = 450;
 const DEATH_WAIT_MS = 1100; // keeps a held Space or a stray thumb from skipping the death screen
 
 const icon = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
-// One line drawing per weapon type, for the attack button and the drum.
+// One line drawing per weapon type, for the attack button and the corner.
 const WEAPONS = {
   knife: '<path d="M4 20l4.500-4.500M6.500 13.500l4 4M9.500 14.500C13 11 17 7 20 4c0 5-3 9.500-7.500 13"/>',
   sabre: '<path d="M4 20l3.500-3.500M5 14l5 5M8.500 15.500C15 12 19 8 20.500 3 15 6 10 10.500 7.500 14.500"/>',
@@ -25,6 +26,8 @@ const WEAPONS = {
   musket: '<path d="M22 4 9 14l-2-1-5 6 3 2 4-5 3-.500L12 14M11 12.500l2 2M18 7.500l1 1.500"/>',
 };
 const BANDAGE = icon('<path d="M4.500 15.500 15.500 4.500a2.800 2.800 0 0 1 4 4L8.500 19.500a2.800 2.800 0 0 1-4-4zM9 11l4 4M11 9l4 4"/>');
+const BLADE_NAMES = { knife: 'Нож', sabre: 'Сабля', axe: 'Топор', greatsword: 'Двуручник' };
+const TALK = icon('<path d="M4 5h16v11h-9l-4 4v-4H4z"/>');
 const GOODS = [['ash', 'Пепел'], ['hide', 'Шкуры'], ['bone', 'Кости'], ['brand', 'Клеймо']];
 
 // The cut noose: a wrapped knot and a loop severed on one side, strands frayed.
@@ -96,49 +99,6 @@ function ghostBar(className, parent) {
   return bar;
 }
 
-// Every gun shows its rounds the way it keeps them. A round glows with the element of the gun.
-function round(root, at, r, kind, el) {
-  svg('circle', { ...at, r, class: 'chamber' }, root);
-  if (!kind) return;
-  svg('circle', { ...at, r: r - 1.5, class: `round ${kind} ${el}` }, root);
-  svg('circle', { ...at, r: r * 0.3, class: 'primer' }, root);
-}
-const MAGAZINES = {
-  // A cylinder seen from behind: chamber 0 sits at the top, the rest follow clockwise.
-  revolver(root, rounds, el) {
-    const n = rounds.length, orbit = 27, radius = Math.min(10, orbit * Math.sin(Math.PI / n) - 2);
-    svg('circle', { class: 'drum', r: orbit + radius + 3 }, root);
-    svg('circle', { class: 'pin', r: 5 }, root);
-    rounds.forEach((kind, i) => {
-      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-      round(root, { cx: (Math.cos(a) * orbit).toFixed(2), cy: (Math.sin(a) * orbit).toFixed(2) }, radius, kind, el);
-    });
-  },
-  // Two clips; the next round is on top, and the hands take turns.
-  pistols(root, rounds, el) {
-    const rows = Math.ceil(rounds.length / 2), step = Math.min(11, 66 / rows);
-    for (const side of [-1, 1]) svg('path', { class: 'drum', d: `M${side * 15 - 10} -36h20v72h-20z` }, root);
-    rounds.forEach((kind, i) => {
-      const x = (i % 2 ? 1 : -1) * 15 - 7.5, y = -33 + Math.floor(i / 2) * step;
-      svg('rect', { x, y, width: 15, height: step - 2, rx: 2.5, class: kind ? `round ${kind} ${el}` : 'chamber' }, root);
-    });
-  },
-  // Two barrels broken open. More than two shells wait on the belt below.
-  sawnoff(root, rounds, el) {
-    svg('path', { class: 'drum', d: 'M-38 -20a19 19 0 0 1 38 0a19 19 0 0 1 38 0v14a19 19 0 0 1 -38 0a19 19 0 0 1 -38 0z' }, root);
-    rounds.forEach((kind, i) => {
-      if (i < 2) round(root, { cx: i ? 19 : -19, cy: -13 }, 15, kind, el);
-      else svg('rect', { x: -36 + (i - 2) * 16, y: 16, width: 11, height: 20, rx: 2, class: kind ? `round ${kind} ${el}` : 'chamber' }, root);
-    });
-  },
-  // One ball down a long barrel.
-  musket(root, rounds, el) {
-    svg('path', { class: 'drum', d: 'M-14 -38h28v62a14 14 0 0 1 -28 0z' }, root);
-    round(root, { cx: 0, cy: 22 }, 11.5, rounds[0], el);
-    for (let i = 1; i < rounds.length; i++) round(root, { cx: 27, cy: 22 - (i - 1) * 19 }, 7, rounds[i], el);
-  },
-};
-
 export function createUI() {
   const root = document.getElementById('ui');
   const lowVeil = el('div', 'low', root);
@@ -150,43 +110,49 @@ export function createUI() {
   const hint = el('div', 'hint', hud);
 
   const health = el('div', 'health', hud);
-  health.setAttribute('role', 'meter');
-  health.setAttribute('aria-label', 'Здоровье');
-  const hpBar = el('i', 'hp', health);
-  const scarBar = el('i', 'scar', health);
+  const hpCount = el('b', 'hp-count', health);
+  const hpLine = el('div', 'hp-line', health);
+  hpLine.setAttribute('role', 'meter');
+  hpLine.setAttribute('aria-label', 'Здоровье');
+  const hpBar = el('i', 'hp', hpLine);
+  const scarBar = el('i', 'scar', hpLine);
   const healBox = el('span', 'heals', health);
   const healMarks = [0, 1, 2].map(() => {
     const mark = el('span', '', healBox);
     mark.innerHTML = BANDAGE;
     return mark;
   });
+  el('kbd', '', health).textContent = '1';
+  const talk = el('span', 'talk', health);
+  talk.innerHTML = TALK;
+  el('kbd', '', talk).textContent = 'T';
 
+  // Bottom right: both skills, then both weapons with the one in hand lit.
   const gunBox = el('div', 'gun', hud);
-  const drum = svg('svg', { viewBox: '-52 -52 104 104', 'aria-hidden': 'true' }, gunBox);
-  const rounds = svg('g', {}, drum);
-  const gunLine = el('div', 'gun-line', gunBox);
-  const heldIcon = el('span', 'held', gunLine);
-  const gunCount = el('b', 'gun-count', gunLine);
-  const gunName = el('span', 'gun-name', gunLine);
-  const gunCall = el('div', 'gun-call', gunBox);
-  const skillBox = el('div', 'skills', gunBox);
   const skillMarks = ['E', 'R'].map((key) => {
-    const node = el('div', 'skill', skillBox);
-    const name = el('span', '', node);
+    const node = el('div', 'skill', gunBox);
     el('b', '', node).textContent = key;
+    const name = el('span', '', node);
     node.hidden = true;
     return { node, name };
   });
+  const arm = (className) => {
+    const node = el('div', `arm ${className}`, gunBox), picture = el('span', 'arm-icon', node), line = el('span', '', node);
+    return { node, picture, name: el('span', '', line), count: el('b', '', line) };
+  };
+  const arms = { blade: arm('arm-blade') };
+  el('kbd', '', gunBox).textContent = 'Q';
+  arms.gun = arm('arm-gun');
 
   const crown = el('div', 'crown', hud);
   const bossBox = el('div', 'boss', crown);
   const bossName = el('div', 'boss-name', bossBox);
   const bossBar = ghostBar('boss-bar', bossBox);
   const bossParts = el('ul', 'boss-parts', bossBox);
-  const poolBox = el('div', 'pool', crown);
 
   const partyBox = el('div', 'party', hud);
   const partyList = el('ul', '', partyBox);
+  const poolBox = el('div', 'pool', partyBox);
 
   const goodsBox = el('dl', 'goods', hud);
   const goodsCells = GOODS.map(([key, label]) => {
@@ -202,16 +168,20 @@ export function createUI() {
   sayBox.setAttribute('role', 'status');
   const sayQueue = []; // the first one is on screen
 
+  // A ring that runs out or fills up, with a word in the middle.
+  function dial(parent) {
+    const box = el('div', 'dial', parent), ring = svg('svg', { viewBox: '0 0 44 44', 'aria-hidden': 'true' }, box);
+    svg('circle', { r: 19, cx: 22, cy: 22 }, ring);
+    return { arc: svg('circle', { r: 19, cx: 22, cy: 22, pathLength: 100 }, ring), word: el('b', '', box) };
+  }
   const downBox = el('div', 'downed', hud);
+  const downDial = dial(downBox);
   el('strong', '', downBox).textContent = 'Держись';
   const downNote = el('span', '', downBox);
-  const downLine = el('i', '', el('div', 'downed-time', downBox));
-  const downLeft = el('b', '', downBox);
 
   const raiseBox = el('div', 'raise', hud);
-  const raiseRing = svg('svg', { viewBox: '0 0 44 44', 'aria-hidden': 'true' }, raiseBox);
-  svg('circle', { r: 19, cx: 22, cy: 22 }, raiseRing);
-  const raiseArc = svg('circle', { r: 19, cx: 22, cy: 22, pathLength: 100 }, raiseRing);
+  const raiseDial = dial(raiseBox);
+  raiseDial.word.textContent = 'F';
   el('span', '', raiseBox).textContent = 'Подъём';
 
   const veil = el('div', 'veil', root);
@@ -254,6 +224,7 @@ export function createUI() {
   let lastPlace = null;
   let shownHealth = '';
   let shownRounds = '';
+  const reticle = createReticle(root, document.getElementById('view'));
   let dark = false;
 
   function showProgress() {
@@ -267,6 +238,8 @@ export function createUI() {
   }
 
   return {
+    reticle,
+
     start({ name = '', body = 'm' } = {}) {
       title?.remove();
       title = el('section', 'title', root);
@@ -320,8 +293,9 @@ export function createUI() {
       if (keys.length <= 3) return setText(hint, text);
       hint.hidden = false;
       hint.replaceChildren(...keys.map((part) => {
-        const node = document.createElement('span');
-        node.textContent = part;
+        const node = document.createElement('span'), [key, ...rest] = part.split(': ');
+        el('kbd', '', node).textContent = key;
+        node.append(rest.join(': '));
         return node;
       }));
     },
@@ -365,7 +339,9 @@ export function createUI() {
       health.hidden = false;
       // max widens the bar when it is given in hit points; fractions keep the standard width.
       health.style.setProperty('--grow', max > 1 ? Math.min(1.5, max / 100) : 1);
-      health.setAttribute('aria-valuenow', Math.round(alive * 100));
+      health.classList.toggle('weak', alive < 0.45);
+      hpCount.textContent = Math.ceil(alive * 100);
+      hpLine.setAttribute('aria-valuenow', Math.round(alive * 100));
       hpBar.style.transform = `scaleX(${alive})`;
       scarBar.style.transform = `scaleX(${dead})`;
     },
@@ -376,13 +352,13 @@ export function createUI() {
       if (key === shownRounds) return;
       shownRounds = key;
       gunBox.hidden = false;
-      rounds.replaceChildren();
-      MAGAZINES[type](rounds, list, element ?? 'plain');
+      reticle.magazine({ type, rounds: list, el: element ?? 'plain' });
       const left = list.filter(Boolean).length;
-      gunCount.textContent = `${left}/${list.length}`;
-      gunCount.classList.toggle('empty', left === 0);
-      setText(gunCall, left === 0 ? 'Патроны даёт клинок' : '');
-      setText(gunName, name);
+      arms.gun.count.textContent = `${left}/${list.length}`;
+      arms.gun.count.classList.toggle('empty', left === 0);
+      arms.gun.name.textContent = name;
+      const button = pad('attack', 'pad-rounds');
+      if (button) button.extra.textContent = arms.gun.count.textContent;
     },
 
     fade(on) {
@@ -425,6 +401,8 @@ export function createUI() {
         const button = pad(act, 'pad-wipe');
         if (!button || !skill) return;
         changed(button, key, () => {
+          button.word ??= el('span', 'pad-name', button);
+          button.word.textContent = skill.name;
           button.setAttribute('aria-label', skill.name);
           show(button);
         });
@@ -432,16 +410,20 @@ export function createUI() {
     },
 
     hand(which, weapons) {
-      const held = weapons?.[which];
-      const type = held?.type ?? held;
-      const drawing = WEAPONS[type] ?? WEAPONS[which === 'gun' ? 'revolver' : 'sabre'];
-      const key = `${which}|${type}`;
+      const picture = (hand) => {
+        const type = weapons?.[hand]?.type ?? weapons?.[hand];
+        return { type, body: WEAPONS[type] ?? WEAPONS[hand === 'gun' ? 'revolver' : 'sabre'] };
+      };
+      const blade = picture('blade'), gun = picture('gun'), key = `${which}|${blade.type}|${gun.type}`;
       changed(gunBox, key, () => {
-        gunBox.classList.toggle('stowed', which !== 'gun');
-        heldIcon.innerHTML = icon(drawing);
+        reticle.hand(which);
+        arms.blade.picture.innerHTML = icon(blade.body);
+        arms.gun.picture.innerHTML = icon(gun.body);
+        arms.blade.name.textContent = BLADE_NAMES[blade.type] ?? '';
+        for (const hand of ['blade', 'gun']) arms[hand].node.classList.toggle('held', hand === which);
       });
-      const button = pad('attack');
-      if (button) changed(button, key, () => { button.querySelector('svg').innerHTML = drawing; });
+      const button = pad('attack', 'pad-rounds');
+      if (button) changed(button, key, () => { button.querySelector('svg').innerHTML = (which === 'gun' ? gun : blade).body; });
     },
 
     sting({ dx = 0, dz = 0, power = 0.5 }) {
@@ -533,18 +515,18 @@ export function createUI() {
         root.classList.toggle('is-down', Boolean(state));
         if (!state) return;
         downNote.textContent = state.solo ? 'Рядом никого' : 'Свои могут поднять';
-        downLeft.textContent = Math.max(0, Math.ceil(state.left));
+        downDial.word.textContent = Math.max(0, Math.ceil(state.left));
       });
       if (!state) return;
       const left = unit(state.left / (state.total || 1));
-      changed(downLine, left.toFixed(3), () => { downLine.style.transform = `scaleX(${left})`; });
+      changed(downDial.arc, left.toFixed(3), () => { downDial.arc.style.strokeDashoffset = 100 - left * 100; });
     },
 
     raise(k) {
       const done = k === null || k === undefined ? null : Math.round(unit(k) * 100);
       changed(raiseBox, done, () => {
         raiseBox.hidden = done === null;
-        if (done !== null) raiseArc.style.strokeDashoffset = 100 - done;
+        if (done !== null) raiseDial.arc.style.strokeDashoffset = 100 - done;
       });
     },
 
