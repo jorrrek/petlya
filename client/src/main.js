@@ -22,6 +22,7 @@ import { createFx } from './fx.js';
 import { createInput } from './input.js';
 import { createCompass } from './compass.js';
 import { buildLitter } from './litter.js';
+import { bakeStreet, buildStreet } from './street.js';
 import { Surface, buildGrass, buildGround, buildProps } from './land.js';
 import { loadKit } from './load.js';
 import { shared } from './look.js';
@@ -78,7 +79,7 @@ const lights = () => { air.lamps = folk.lamp ? [...LAMPS, folk.lamp] : LAMPS; };
 air.lamps = LAMPS;
 const litter = buildLitter({ surface, feet, phone });
 const mist = new Mist(phone ? 14 : 30), motes = new Motes(phone ? 260 : 600);
-scene.add(buildGround(kit, surface), buildGrass(phone ? 20000 : 60000, feet, surface), buildProps(kit.props), litter.group, town.group, ruins.group, traces.group, mist.mesh, motes.points);
+scene.add(buildGround({ ...kit, street: bakeStreet(phone) }, surface), buildStreet({ planks: kit.planks, ground: height, phone }), buildGrass(phone ? 20000 : 60000, feet, surface), buildProps(kit.props), litter.group, town.group, ruins.group, traces.group, mist.mesh, motes.points);
 const DUST = new THREE.Color(0x8d8375);
 const bell = buildBell(height);
 scene.add(bell.group);
@@ -299,7 +300,7 @@ function frame(now) {
   mist.update(dt, eye.focus, air, height);
   ambient.update(dt, me, night, heat > 0 || map.isOpen || loot.bag.isOpen || player.fighter.hp <= 0);
   motes.update(dt, air, renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(eye.camera.fov / 2))));
-  litter.update(me, air, renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(eye.camera.fov / 2))));
+  litter.update(me);
   auras.update(dt, shared.time.value, night, me);
   fx.update(dt, night, eye.camera);
   audio.update(dt, { night, speed, riding: player.riding, danger: mood(dt, night, speed) });
@@ -319,7 +320,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.ta
 function begin() {
   last = performance.now() / 1000;
   renderer.setAnimationLoop(frame);
-  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   Q клинок / ствол   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   G монета   T рядом   Shift+T всем');
+  ui.hint(input.touch ? null : 'WASD идти   Мышь удар, зажать сильный   ПКМ парировать   Q клинок / ствол   E R приёмы   Пробел уклон / прыжок в седле   1 перевязка   H конь   F взять, в седло   G монета   T рядом   Shift+T всем');
   setTimeout(() => ui.hint(null), 16000);
   if (location.hash === '#dev') window.game = { ambient, loot, auras, player, net, eye, renderer, scene, air, foes, fx, crowd: crowd.all, step: frame, me: player.me, steed: player.steed, hero: player.hero, horse, get mode() { return player.mode; }, get quality() { return quality; } };
 }

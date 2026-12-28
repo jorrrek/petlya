@@ -3,7 +3,7 @@
 import { clamp, collide, smooth } from './world.js';
 
 export const FOOT = { speed: 5.4, accel: 42, stop: 60, turn: 15, radius: 0.38, roll: { time: 0.44, dist: 4.5, rest: 0.16 } };
-export const HORSE = { trot: 6.5, gallop: 13, spur: 16.5, accel: 6.8, brake: 17, coast: 5.5, radius: 0.85, turnSlow: 3.7, turnFast: 1.5, reach: 3.4, jump: 0.96, recovery: 0.28 };
+export const HORSE = { trot: 6.5, gallop: 13, spur: 16.5, accel: 9, brake: 19, coast: 5.5, radius: 0.85, turnSlow: 4.6, turnFast: 2.3, reach: 3.4, jump: 0.96, recovery: 0.28 };
 
 export const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 const toward = (v, goal, step) => (v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step));
@@ -99,7 +99,7 @@ export function drive(h, way, goal, zeal, dt, weighty = false) {
     rate = goal > h.v ? HORSE.accel * zeal : HORSE.brake * (h.skid ? 1 : 0.6);
     const agile = HORSE.turnSlow + (HORSE.turnFast - HORSE.turnSlow) * smooth(2, HORSE.gallop, h.v);
     if (weighty) {
-      h.spin = toward(h.spin ?? 0, clamp(diff * 5, -agile, agile), (h.v > 5 ? 9 : 16) * dt);
+      h.spin = toward(h.spin ?? 0, clamp(diff * 7, -agile, agile), (h.v > 5 ? 18 : 26) * dt);
       turned = Math.abs(h.spin * dt) > sharp ? diff : h.spin * dt;
     } else turned = clamp(diff, -agile * dt, agile * dt);
     h.face = wrap(h.face + turned);

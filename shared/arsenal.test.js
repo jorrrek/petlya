@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLADES, GUNS, QUICK, ROUND, RUST, hitPower } from './arsenal.js';
+import { BLADES, GUNS, ROUND, RUST, hitPower } from './arsenal.js';
 import { newFighter, stepFighter } from './fighter.js';
 import { loadRounds } from './hands.js';
 import { newFoot } from './move.js';
@@ -12,8 +12,7 @@ const target = (z, x = 0) => ({ id: x + ',' + z, x: 125 + x, z: -85 + z, r: 0.35
 function range(type = 'revolver', targets = [target(3)], rounds = GUNS[type].room) {
   const f = newFighter({ blade: RUST.blade, gun: { type, power: 1 } });
   f.hand = 'gun';
-  f.drum = Array(rounds).fill('cold');
-  f.quiet = -99; // no rounds slip in while a test counts them
+  f.drum = Array(rounds).fill('hot');
   const me = newFoot(125, -85), hits = [], shots = [], events = [];
   let frame = 0;
   function emit(name, data) {
@@ -31,15 +30,15 @@ function range(type = 'revolver', targets = [target(3)], rounds = GUNS[type].roo
 }
 
 const tap = { attack: true }, hold = { ...tap, held: true };
-test('revolver taps spend hot rounds first and hit only the first body', () => {
+test('revolver taps spend one round each and hit only the first body', () => {
   const { f, run, hits, shots } = range('revolver', [target(6), target(3)]);
-  f.drum = ['hot', 'cold', 'cold'];
+  f.drum = ['hot', 'hot', 'hot'];
   run(40, tap);
   run(40, tap);
-  assert.deepEqual(shots.map(s => s.hot), [1, 0]);
-  assert.deepEqual(f.drum, ['cold']);
-  assert.deepEqual(hits.map(h => [h.foe.z, h.hit.aimed, h.sharp]), [[-82,false,true], [-82,false,false]]);
-  hits.forEach((h, i) => close(h.dmg, 17 * [ROUND.hot, ROUND.cold][i]));
+  assert.deepEqual(shots.map(s => s.hot), [1, 1]);
+  assert.deepEqual(f.drum, ['hot']);
+  assert.deepEqual(hits.map(h => [h.foe.z, h.hit.aimed, h.sharp]), [[-82,false,true], [-82,false,true]]);
+  hits.forEach(h => close(h.dmg, 17 * ROUND.hot));
 });
 
 test('revolver holds steady until release', () => {
@@ -51,7 +50,7 @@ test('revolver holds steady until release', () => {
   assert.equal(shots.length, 0);
   run(1);
   assert.equal(shots[0].aimed, true);
-  close(hits[0].dmg, 30.6 * ROUND.cold);
+  close(hits[0].dmg, 30.6 * ROUND.hot);
 });
 
 test('pistols keep firing while held, then stop', () => {
@@ -60,7 +59,7 @@ test('pistols keep firing while held, then stop', () => {
   run(30);
   assert.equal(shots.length, 3);
   assert.equal(f.drum.length, GUNS.pistols.room - 3);
-  hits.forEach(h => close(h.dmg, 10 * ROUND.cold));
+  hits.forEach(h => close(h.dmg, 10 * ROUND.hot));
   for (let i = 1; i < shots.length; i++) assert.ok(Math.abs(shots[i].frame - shots[i-1].frame - 9) <= 1);
 });
 
@@ -80,18 +79,17 @@ test('musket tap waits for aim and pierces in distance order', () => {
   run(10);
   assert.equal(f.drum.length, 0);
   assert.deepEqual(hits.map(h => h.foe.z), [-82,-78]);
-  close(hits[0].dmg, 98 * ROUND.cold);
-  close(hits[1].dmg, 98 * 0.7 * ROUND.cold);
+  close(hits[0].dmg, 98 * ROUND.hot);
+  close(hits[1].dmg, 98 * 0.7 * ROUND.hot);
 });
 
 test('every gun keeps its rounds in its own way, and a blade feeds each at its own rate', () => {
   assert.deepEqual(Object.values(GUNS).map(g => g.room), [6, 10, 2, 1]);
   for (const [type, g] of Object.entries(GUNS)) {
     const f = newFighter({ blade: RUST.blade, gun: { type, power: 1 } });
-    assert.deepEqual(f.drum, Array(g.room).fill('cold'));
+    assert.deepEqual(f.drum, []);
     for (let i = 0; i < 4; i++) loadRounds(f, 1, () => {});
-    assert.equal(f.drum.filter(r => r === 'hot').length, Math.min(g.room, 4 / g.feed));
-    assert.equal(f.drum.length, g.room);
+    assert.deepEqual(f.drum, Array(Math.min(g.room, 4 / g.feed)).fill('hot'));
   }
 });
 
@@ -132,7 +130,7 @@ test('a swap after two landed cuts skips raising even while held and boosts only
   close(hits[1].dmg, 22.1 * ROUND.hot);
   run(35);
   run(10, tap);
-  close(hits[2].dmg, 17 * ROUND.cold);
+  close(hits[2].dmg, 17 * ROUND.hot);
 });
 
 test('a single landed cut does not earn a quick draw', () => {
@@ -188,35 +186,19 @@ test('held pistols sustain 0.15 s between shots', () => {
   assert.equal(shots.at(-1).frame-shots[0].frame,81);
 });
 
-for (const [type, g] of Object.entries(GUNS)) test(type + ' loads itself when nobody is close, and a press in time makes every round hot', () => {
-  const slow = range(type, [], 0);
-  slow.run(1, tap);
-  assert.equal(slow.f.act, 'reload');
-  slow.run(Math.ceil(g.reload * 60) + 1);
-  assert.deepEqual(slow.f.drum, Array(g.room).fill('cold'));
-  const quick = range(type, [], 0);
-  quick.run(1, tap);
-  quick.run(Math.round(g.reload * 60 * (QUICK[0] + QUICK[1]) / 2));
-  quick.run(1, tap);
-  assert.equal(quick.f.act, null);
-  assert.deepEqual(quick.f.drum, Array(g.room).fill('hot'));
-  const early = range(type, [], 0);
-  early.run(1, tap);
-  early.run(Math.round(g.reload * 60 * 0.3));
-  early.run(1, tap);
-  early.run(Math.round(g.reload * 60 * 0.3));
-  early.run(1, tap);
-  assert.ok(early.events.includes('fumble') && !early.events.includes('snap'), 'only the first press counts');
-});
-
-test('rounds slip in by themselves after a while without fighting, whichever hand is out', () => {
+test('a minute idle loads nothing in either hand', () => {
   for (const hand of ['blade', 'gun']) {
     const { f, run } = range('revolver', [], 0);
     f.hand = hand;
-    f.quiet = 0;
-    run(50);
-    assert.equal(f.drum.length, 0);
-    run(180);
-    assert.ok(f.drum.length >= 3 && f.drum.every(r => r === 'cold'));
+    run(60 * 60);
+    assert.equal(f.drum.length + f.part, 0);
   }
+});
+
+test('a dry gun swings the blade even with nobody nearby', () => {
+  const { f, run, events } = range('revolver', [], 0);
+  run(30, tap);
+  assert.equal(f.hand, 'blade');
+  assert.ok(events.includes('swing'));
+  assert.equal(f.drum.length + f.part, 0);
 });

@@ -207,21 +207,12 @@ input:focus-visible, button:focus-visible, fieldset input:focus-visible + span {
 .gun-count { font: 700 22px/1 var(--narrow); color: #efd9a4; }
 .gun-count.empty { color: #ff8a78; }
 .gun-call { min-height: 18px; font: 700 15px/18px var(--narrow); letter-spacing: 0.12em; text-transform: uppercase; color: var(--bone); white-space: nowrap; }
-.gun-call.now { color: #ffd27a; }
 .drum { fill: rgb(25 26 28 / 0.92); stroke: var(--worn); stroke-width: 1.5; }
 .pin { fill: none; stroke: var(--iron); stroke-width: 2; }
 .sear { fill: var(--bone); }
 .chamber { fill: #050506; stroke: var(--iron); stroke-width: 1.5; }
 .round { fill: #8d8271; }
 .round.hot { fill: #e0a052; filter: drop-shadow(0 0 3px #e0892f); }
-/* A gun that can be made to snap shut in the right moment. */
-.reload { display: none; fill: none; }
-.loading-gun .reload { display: inline; }
-.reload-way { stroke: rgb(12 13 15 / 0.85); stroke-width: 6; }
-.reload-luck { stroke: #e0a052; stroke-width: 7; }
-.reload-hand { stroke: var(--bone); stroke-width: 3; }
-.reload.now .reload-luck { stroke: #ffe0a8; stroke-width: 9; }
-.reload.missed .reload-luck { stroke: #6b2a22; }
 .round.hot.fire { fill: #f07a2a; }
 .round.hot.rot { fill: #a5bf4c; filter: drop-shadow(0 0 3px #8fae38); }
 .round.hot.storm { fill: #8fc0f0; filter: drop-shadow(0 0 3px #6aa4e0); }
@@ -267,6 +258,8 @@ input:focus-visible, button:focus-visible, fieldset input:focus-visible + span {
 .pad.down { background: rgb(74 68 60 / 0.92); border-color: var(--bone); }
 .pad-attack { --size: 92px; border-color: var(--worn); }
 .pad-roll { --size: 64px; --dx: 103px; --dy: -14px; }
+/* On the far side of the attack button: the thumb rolls onto it. */
+.pad-parry { --dx: -62px; --dy: 47px; }
 .pad-skill1 { --dx: 106px; --dy: 61px; }
 .pad-skill2 { --dx: 63px; --dy: 105px; }
 .pad-swap { --dx: 4px; --dy: 122px; }
@@ -285,7 +278,7 @@ input:focus-visible, button:focus-visible, fieldset input:focus-visible + span {
   letter-spacing: 0.1em;
   color: var(--bone);
 }
-.no-combat :is(.pad-attack, .pad-swap, .pad-skill1, .pad-skill2, .pad-heal) { display: none; }
+.no-combat :is(.pad-attack, .pad-parry, .pad-swap, .pad-skill1, .pad-skill2, .pad-heal) { display: none; }
 /* Without the arc there is room to bring the rest under the thumb. */
 .no-combat .pad-roll { --size: 72px; --dx: 0px; --dy: 0px; }
 .no-combat .pad-use { bottom: calc(var(--cy) + 56px); }
@@ -320,7 +313,7 @@ input:focus-visible, button:focus-visible, fieldset input:focus-visible + span {
 .held svg { width: 24px; height: 24px; }
 .gun > svg { transition: opacity 0.15s; }
 .gun.stowed > svg { opacity: 0.62; }
-.gun.stowed :is(.gun-name, .gun-call) { visibility: hidden; }
+.gun.stowed .gun-name { visibility: hidden; }
 .gun:not(.stowed) .drum { stroke: var(--bone); stroke-width: 2.5; }
 
 /* Desktop: the two abilities stand to the left of the drum. */

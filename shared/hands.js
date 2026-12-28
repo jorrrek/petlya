@@ -66,29 +66,14 @@ export function lineOfFire(me, targets, face, { range, pierce = false, cone = 0 
   return { struck, clear, end: struck.length && !pierce ? Math.max(0.5, struck[0].d - struck[0].o.r * 0.5) : clear };
 }
 
-/** A round finds its way in by itself: cold, and only while there is room. */
-export function slipIn(f, n, emit) {
-  const k = Math.min(n, f.traits.drum - f.drum.length);
-  for (let i = 0; i < k; i++) f.drum.push('cold');
-  if (k > 0) emit('load', { n: k, hot: false });
-}
-/** Hot rounds go first. When there is no room they take the place of cold ones, so a landed blade is never wasted. */
-export function heat(f, n, emit) {
-  let k = 0;
-  for (; k < n; k++) {
-    if (f.drum.length >= f.traits.drum) {
-      const cold = f.drum.lastIndexOf('cold');
-      if (cold < 0) break;
-      f.drum.splice(cold, 1);
-    }
-    f.drum.unshift('hot');
-  }
-  if (k > 0) emit('load', { n: k, hot: true });
-}
-/** n: worth of landed cuts. A musket ball takes four of them, a pistol round half of one. */
+/**
+ * The only way a round gets into a gun: a landed blade puts it there. Nothing loads by itself.
+ * n: worth of landed cuts. A musket ball takes four of them, a pistol round half of one.
+ */
 export function loadRounds(f, n, emit) {
   f.part += n / GUNS[f.build.gun.type].feed;
-  const k = Math.floor(f.part + 1e-6);
-  f.part = f.drum.includes('cold') || f.drum.length + k < f.traits.drum ? f.part - k : 0;
-  heat(f, k, emit);
+  const due = Math.floor(f.part + 1e-6), k = Math.min(due, f.traits.drum - f.drum.length);
+  f.part = f.drum.length + due < f.traits.drum ? f.part - due : 0;
+  for (let i = 0; i < k; i++) f.drum.push('hot');
+  if (k > 0) emit('load', { n: k });
 }

@@ -117,10 +117,9 @@ function choose(h, alive, q, rand, t, cfg) {
       // Ride directly through the target on a dry drum. Keep the sawnoff close.
       if (!cfg.mode && (!canShoot(f) || g.cone || d>g.range*.78)) {
         input.x=x; input.z=z;
-        if (!f.act && f.hand==='blade' && close) input.attack=true;
+        if (!f.act && f.hand==='blade' && close && !input.swap) input.attack=true;
       }
       input.roll=false;
-      if (!f.act && f.hand==='gun' && !canShoot(f)) { input.swap=true; input.attack=false; }
     }
   }
   return input;

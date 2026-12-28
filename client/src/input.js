@@ -14,7 +14,7 @@ const MOVE_KEYS = {
   KeyA: [-1, 0], ArrowLeft: [-1, 0],
   KeyD: [1, 0], ArrowRight: [1, 0],
 };
-const ACTION_KEYS = { KeyG: 'toss', KeyV: 'switchMount', Space: 'roll', KeyQ: 'swap', KeyE: 'skill1', KeyR: 'skill2', KeyF: 'use', KeyH: 'whistle', Digit1: 'heal', KeyI: 'bag' };
+const ACTION_KEYS = { KeyG: 'toss', KeyV: 'switchMount', Space: 'roll', KeyC: 'parry', KeyQ: 'swap', KeyE: 'skill1', KeyR: 'skill2', KeyF: 'use', KeyH: 'whistle', Digit1: 'heal', KeyI: 'bag' };
 // Keys pressed on these belong to the page, not to the game.
 const FIELDS = 'input, textarea, select, button, [contenteditable]';
 const TEXT_FIELDS = 'input, textarea, [contenteditable]';
@@ -24,14 +24,15 @@ const GLYPHS = {
   attack: icon('<path d="M5 21 19 4.500M13.500 11C11 11 8.500 11.500 6.500 13 5.500 8.500 7.500 4 12 2c0 2.500 1.800 4.500 5 5"/>'),
   jump: icon('<path d="M3 19h5m8 0h5M4 15Q12 -5 20 15m-6-3 6 3 1-6"/>'),
   roll: icon('<path d="m8 5 7 7-7 7M15 5l7 7-7 7M2 9h5M2 15h5"/>'),
+  parry: icon('<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6zM8 15l8-8M14 7h2v2"/>'),
   swap: icon('<path d="M3 7h4l10 10h4M3 17h4L17 7h4M18 4l3 3-3 3M18 14l3 3-3 3"/>'),
   skill1: icon('<path d="M12 5v14M9 5h6M9 19h6"/>'),
   skill2: icon('<path d="M9 5v14M15 5v14M6 5h12M6 19h12"/>'),
   heal: icon('<path d="M4.500 15.500 15.500 4.500a2.800 2.800 0 0 1 4 4L8.500 19.500a2.800 2.800 0 0 1-4-4zM9 11l4 4M11 9l4 4M11.500 12.500h.01"/>'),
   whistle: icon('<path d="M3 9h11a5.500 5.500 0 1 1-5.300 7L3 13zM14 14.500h.01M15 3v3M19.500 4.500 18 7"/>'),
 };
-const LABELS = { attack: 'Удар', roll: 'Уклонение', swap: 'Сменить оружие', skill1: 'Первый приём', skill2: 'Второй приём', heal: 'Перевязать', whistle: 'Свистнуть', use: '' };
-const COMBAT = ['attack', 'swap', 'skill1', 'skill2', 'heal'];
+const LABELS = { attack: 'Удар', roll: 'Уклонение', parry: 'Парировать', swap: 'Сменить оружие', skill1: 'Первый приём', skill2: 'Второй приём', heal: 'Перевязать', whistle: 'Свистнуть', use: '' };
+const COMBAT = ['attack', 'parry', 'swap', 'skill1', 'skill2', 'heal'];
 
 export function createInput(canvas) {
   const move = { x: 0, z: 0 };
@@ -42,6 +43,7 @@ export function createInput(canvas) {
   const fingers = new Map(); // pointerId -> { act, el, x, y }
   let stick = null; // { id, bx, by, x, z }
   let mouseHeld = false;
+  let rightHeld = false;
   let dodgeSince = 0;
 
   const layer = document.createElement('div');
@@ -110,7 +112,7 @@ export function createInput(canvas) {
     fingers.clear();
     stick = null;
     stickEl.hidden = true;
-    mouseHeld = false;
+    mouseHeld = rightHeld = false;
     dodgeSince = 0;
     attack.held = attack.dragging = false;
     attack.dx = attack.dy = 0;
@@ -157,7 +159,9 @@ export function createInput(canvas) {
   }
 
   function mouse(e) {
-    const down = (e.buttons & 1) === 1;
+    const down = (e.buttons & 1) === 1, right = (e.buttons & 2) === 2;
+    if (right && !rightHeld && e.target === canvas) press('parry');
+    rightHeld = right;
     // A left press while another button is held arrives as pointermove, not pointerdown.
     if (down && !mouseHeld && e.button === 0 && e.target === canvas) {
       mouseHeld = true;

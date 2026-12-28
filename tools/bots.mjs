@@ -1,9 +1,9 @@
 // Hundreds of fights without a picture. Three bots of different skill play the real rules:
 //   node tools/bots.mjs [fight] [runs]
 // Tells how often they win, how long it takes, what hurts them, and where a fight is unfair or dull.
-import { BLADES, GUNS, QUICK, SWAP } from '../shared/arsenal.js';
+import { BLADES, GUNS } from '../shared/arsenal.js';
 import { makeItem, rusty } from '../shared/forge.js';
-import { canShoot, killed, pace } from '../shared/charms.js';
+import { canShoot, killed } from '../shared/charms.js';
 import { Danger } from '../shared/danger.js';
 import { hangUp, letDown, newFighter, stepFighter } from '../shared/fighter.js';
 import { ACT, FOES, strikeTouches } from '../shared/foes.js';
@@ -11,13 +11,13 @@ import { partHit, targetsOf } from '../shared/hangman.js';
 import { within } from '../shared/hands.js';
 import { FOOT, newFoot, wrap } from '../shared/move.js';
 import { Realm } from '../shared/realm.js';
-import { ray, rng } from '../shared/world.js';
+import { rng } from '../shared/world.js';
 
 /** react: seconds to notice; miss: how often a strike is not noticed at all; greed: how often it goes on hitting in spite of danger; early: error in timing the roll; dither: how often it loses half a second thinking. */
 export const SKILLS = {
-  novice: { react: 0.45, miss: 0.3, greed: 0.65, early: 0.16, smart: 0, fill: 3, dither: 0.4 },
-  normal: { react: 0.3, miss: 0.12, greed: 0.3, early: 0.08, smart: 0.6, fill: 4, dither: 0.2 },
-  master: { react: 0.22, miss: 0.02, greed: 0.05, early: 0.035, smart: 1, fill: 5, dither: 0.06 },
+  novice: { react: 0.45, miss: 0.3, greed: 0.65, early: 0.16, smart: 0, dither: 0.4 },
+  normal: { react: 0.3, miss: 0.12, greed: 0.3, early: 0.08, smart: 0.6, dither: 0.2 },
+  master: { react: 0.22, miss: 0.02, greed: 0.05, early: 0.035, smart: 1, dither: 0.06 },
 };
 export const FIGHTS = {
   coyotes: [['coyote', 4]], gunmen: [['gunman', 1], ['cutter', 2]], posse: [['gunman', 2], ['cutter', 2]], dead: [['dead', 5]], brute: [['brute', 1]], hangman: [['hangman', 1]],
@@ -43,7 +43,7 @@ export function fight({ foes, skill, build = rusty(), mode = 'both', seed = 1, l
   const pack = { members: [] };
   foes.forEach(([kind, n], g) => { for (let i = 0; i < n; i++) { const a = g * 2 + i * 0.9 + r(), s = realm.spawn(kind, SPOT.x + Math.sin(a) * 12, SPOT.z + Math.cos(a) * 12, pack); s.hidden = false; } });
   for (const h of heroes) realm.players.set(h.id, { id: h.id, x: h.me.x, z: h.me.z, vx: 0, vz: 0, build: h.f.build, down: false });
-  const stats = { hits: 0, heavy: 0, hurtBy: {}, seen: {}, rolls: 0, sharp: 0, shots: 0, dealt: 0, broke: 0, reactions: 0, busy: 0, pressure: 0, dmgBlade: 0, dmgGun: 0, begun: 0, cutShort: 0, landed: 0, dodged: 0, story: [] };
+  const stats = { hits: 0, heavy: 0, hurtBy: {}, seen: {}, rolls: 0, sharp: 0, shots: 0, dealt: 0, broke: 0, parts: 0, reactions: 0, busy: 0, pressure: 0, dmgBlade: 0, dmgGun: 0, begun: 0, cutShort: 0, landed: 0, dodged: 0, story: [] };
   let old = new Map(), t = 0;
   const shot = () => new Map([...realm.foes.values()].map((f) => [f.id, { id: f.id, kind: f.kind, x: f.x, z: f.z, face: f.face, act: f.act, wind: f.wind, t: f.t, r: f.k.r, hidden: f.hidden, hp: f.hp, max: f.max, mark: f.mark, broken: f.mind?.broken, mirror: !!f.mind?.broken.arm }]));
   let now = shot();
@@ -64,6 +64,7 @@ export function fight({ foes, skill, build = rusty(), mode = 'both', seed = 1, l
           if (m.e === 'throw') for (const h of heroes) h.snare = { x: m.x, z: m.z, r: m.r, left: m.time, seen: r() > q.miss };
           if (m.e === 'cut' || m.e === 'free') for (const h of heroes) if (h.id === m.p) letDown(h.f, () => {}, 'friend');
         }
+        if (m.t === 'boss' && m.e === 'break') stats.parts++;
         if (m.t === 'hurt') { if (m.broke) stats.broke++; if (m.r) stats.reactions++; if (m.heal) { const h = heroes.find((o) => o.id === m.by); if (h) h.f.hp = Math.min(100 - h.f.scar, h.f.hp + m.heal); } }
       }
     }
@@ -186,53 +187,23 @@ export function decide(h, foes, q, r, t, aims = foes) {
   if (f.act === 'heal') { intent.x = -to.x; intent.z = -to.z; return intent; }
 
   if (f.hand === 'gun') {
-    const dry = !canShoot(f), loading = f.act === 'reload';
-    const clear = foes.every(v => Math.hypot(v.x-me.x, v.z-me.z) - v.r > 4.3);
-    const sheltered = (x,z) => foes.every(v => {
-      if (v.kind !== 'gunman') return true;
-      const dx = v.x-x, dz = v.z-z, dist = Math.hypot(dx,dz) || 1;
-      return ray(x,z,dx/dist,dz/dist,dist) < dist-v.r;
-    });
-    const snap = loading && !f.tried && q.smart > 0 && f.t * pace(f,'gun') / g.reload >= QUICK[0] + q.early;
-    // Step behind nearby cover before reloading. On open ground use a lull.
-    if ((dry || loading) && clear && foes.some(v => v.kind === 'gunman')) {
-      if (sheltered(me.x,me.z)) {
-        if (!loading) { intent.attack = !f.act; return intent; }
-        intent.attack = snap;
-        return intent;
-      } else {
-        for (const side of [1,-1]) {
-          const x = -to.z*side, z = to.x*side;
-          if (ray(me.x,me.z,x,z,2) >= 2 && sheltered(me.x+x*2,me.z+z*2))
-            return Object.assign(intent,{x,z});
-        }
-      }
-    }
-    if (loading) {
-      intent.attack = snap;
-    } else if (dry) {
-      intent.attack = !f.act && clear && (calm || h.mode === 'gun');
-      intent.swap = !f.act && !intent.attack && h.mode !== 'gun';
-    } else if (f.drum[0] === 'cold' && d < 3 && h.mode !== 'gun' && !f.free) {
+    if (!canShoot(f)) {
       intent.swap = !f.act;
     } else if (d < g.range * 0.94) {
       intent.attack = !f.act;
       intent.held = !!g.auto || ((g.needsAim || (d > 5 && q.smart > 0)) && (!f.act || f.act === 'raise' || (f.act === 'aim' && f.power < 1)));
     }
-    const keep = dry || loading ? 9 : g.cone ? 3 : 7;
+    const keep = g.cone ? 3 : 7;
     const pull = d > keep + 1 ? 1 : d < keep - 1.5 ? -1 : 0;
     intent.x = to.x * pull - to.z * h.strafe * 0.8;
     intent.z = to.z * pull + to.x * h.strafe * 0.8;
   } else {
-    const hot = f.drum.filter(round => round === 'hot').length;
-    const ready = hot >= Math.min(f.traits.drum, Math.ceil(q.fill / g.feed)) ||
-      (hot && (d > 4 || f.warm >= SWAP.warm)) || f.free;
-    intent.swap = h.mode !== 'blade' && (h.mode === 'gun' || !!ready) &&
+    intent.swap = h.mode !== 'blade' && canShoot(f) &&
       (!f.act || (f.act === 'swing' && f.swing.struck));
     intent.aim = to;
     const reach = w.reach + w.lunge * 0.7 + (target?.r ?? 0);
     const wary = threat && !threat.plan.greedy && threat.left < w.chain[0].wind + 0.15;
-    if (d < reach && !wary && !intent.swap && h.mode !== 'gun') {
+    if (d < reach && !wary && !intent.swap) {
       intent.attack = !f.act || (f.act === 'swing' && f.t > f.swing.wind);
       // Heavy blows are for those who cannot answer.
       intent.held = (target.act === ACT.stagger && f.act !== 'charge') || (f.act === 'charge' && f.power < 0.95);
@@ -278,19 +249,20 @@ function arsenal(runs) {
 }
 
 function benchmark(runs) {
-  console.log('Master, mean seconds on wins (wins/runs), 12 m, 420 s limit. Both weapons by rank; single weapons rusty.');
+  console.log('Master, mean seconds on wins (wins/runs), 12 m, 420 s limit. Both weapons by rank; blade alone rusty.');
   const totals = {};
   for (const kind of Object.keys(FOES)) {
     const row = {};
-    for (const mode of ['both','blade','gun']) for (const rank of mode === 'both' ? [0,1,2,3] : [0]) {
-      let wins = 0, seconds = 0;
+    for (const mode of ['both','blade']) for (const rank of mode === 'both' ? [0,1,2,3] : [0]) {
+      let wins = 0, seconds = 0, parts = 0;
       for (let i = 0; i < runs; i++) {
         const seed = 13 + 7919*i, rand = rng(seed+101), build = rusty();
         if (rank) for (const hand of ['blade','gun']) build[hand] = makeItem(rand, {id: hand, rank, type: build[hand].type});
         const result = fight({foes:[[kind,1]], skill:'master', mode, build, seed, limit:420});
-        if (result.won) { wins++; seconds += result.t; }
+        if (result.won) { wins++; seconds += result.t; parts += result.stats.parts; }
       }
       row[rank ? 'rank'+rank : mode] = (wins ? (seconds/wins).toFixed(2) : '—')+' ('+wins+'/'+runs+')';
+      if (kind === 'hangman' && wins) row[rank ? 'rank'+rank : mode] += ' '+(parts/wins).toFixed(1)+' breaks/win';
       if (!rank) totals[mode] = (totals[mode] ?? 0) + wins;
     }
     console.log(kind, ...Object.entries(row).map(([k,v]) => k+' '+v));

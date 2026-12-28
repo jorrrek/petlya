@@ -66,12 +66,12 @@ export function shapeTouches(s, wind, t0, t1, lx, lz, radius) {
 
 /** weak: how much more a wound there counts. need: how much weight of blows breaks it, for one player. */
 export const PARTS = {
-  legL: { name: 'Левая нога', need: 560, weak: 1 },
-  legR: { name: 'Правая нога', need: 560, weak: 1 },
-  arm: { name: 'Рука', need: 480, weak: 1.25 },
-  gallows: { name: 'Виселица', need: 500, weak: 0.6 },
+  legL: { name: 'Левая нога', need: 200, weak: 1 },
+  legR: { name: 'Правая нога', need: 200, weak: 1 },
+  arm: { name: 'Рука', need: 150, weak: 1.25 },
+  gallows: { name: 'Виселица', need: 170, weak: 0.6 },
   rope: { weak: 0 },
-  head: { name: 'Голова', need: 900, weak: 1.6 },
+  head: { name: 'Голова', need: 280, weak: 1.6 },
   chest: { weak: 0.75 },
 };
 const LOST = 0.03; // of his whole health goes with a part that comes off
@@ -145,7 +145,6 @@ export class HangmanMind {
     this.fell += dt;
     if (!this.ready) return this.wait(p, dt);
     if (!p) return this.leave(dt);
-    this.empty = 0;
     if (f.act === ACT.none) return this.think(p, dt);
     if (f.act >= ACT.strike) return this.strike(p, dt);
     realm.move(f, 0, 0, dt);
@@ -168,14 +167,13 @@ export class HangmanMind {
     realm.say({ t: 'foe', f: f.id, e: 'wake' });
   }
 
-  /** Nobody left on the hill: he goes back to his place, and in a while everything is as it was. */
+  /** Nobody left on the hill: he goes back to his place and waits there with every wound he has. Only death takes him off the hill. */
   leave(dt) {
     const { realm, f } = this;
     this.free();
     if (f.act !== ACT.none) realm.begin(f, ACT.none);
     const d = Math.hypot(f.x - HILL.x, f.z - HILL.z);
     if (d > 1) { realm.headFor(f, HILL.x, HILL.z, this.walk, dt); realm.face(f, HILL, 1, dt); } else realm.move(f, 0, 0, dt);
-    if ((this.empty = (this.empty ?? 0) + dt) > 12) realm.reset?.(f);
   }
 
   think(p, dt) {

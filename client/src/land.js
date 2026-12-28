@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CURSED_Z, HALF, PLACES, PROPS, height, noise, rng, roadDistance, smooth } from '../../shared/world.js';
 import { DRESSING } from '../../shared/layout.js';
 import { noir, shared } from './look.js';
+import { STREET_READ } from './street.js';
 
 const CHUNKS = 10;
 
@@ -26,18 +27,21 @@ export class Surface {
   }
 }
 
-export function buildGround({ mud, rocks, road }, surface) {
+export function buildGround({ mud, rocks, road, street }, surface) {
   const group = new THREE.Group(), { seg, step: d } = surface, row = seg + 1;
   const material = new THREE.MeshLambertMaterial({ map: mud });
   material.onBeforeCompile = (s) => {
     s.uniforms.uRocks = { value: rocks };
     s.uniforms.uRoad = { value: road };
+    s.uniforms.uStreet = { value: street };
+    s.uniforms.uSky = shared.sky;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 splat; varying vec2 vSplat; varying vec2 vGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = splat; vGround = position.xz;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uRocks; uniform sampler2D uRoad; varying vec2 vSplat; varying vec2 vGround;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uRocks; uniform sampler2D uRoad; uniform sampler2D uStreet; uniform vec3 uSky; varying vec2 vSplat; varying vec2 vGround;')
       .replace('#include <map_fragment>', `
+        ${STREET_READ}
         vec3 wide = texture2D(map, vGround.yx / 23.0).rgb;
         float broken = wide.g * 2.2;
         vec3 soil = texture2D(map, vGround / 5.2).rgb * (0.45 + broken * 0.75);
@@ -46,10 +50,28 @@ export function buildGround({ mud, rocks, road }, surface) {
         soil = mix(vec3(dot(soil, vec3(0.35, 0.5, 0.15))), soil, 0.3) * vec3(1.08, 1.0, 0.9);
         vec3 land = mix(soil, stone, smoothstep(0.35, 0.75, vSplat.y + (broken - 0.5) * 0.5));
         land = mix(land, track, smoothstep(0.25, 0.8, vSplat.x + (broken - 0.5) * 0.45));
+        // The town stands on trodden mud: dark and damp where carts pass, pale and dusty where people do.
+        float low = max(0.0, 0.5 - street.r) * 2.0, high = max(0.0, street.r - 0.5) * 2.0, damp = smoothstep(0.02, 0.5, street.g), water = smoothstep(0.52, 0.6, street.g), depth = smoothstep(0.55, 1.0, street.g);
+        float clod = texture2D(map, vGround.yx / 9.0).g * 2.4;
+        vec3 clay = mix(soil * vec3(1.05, 0.97, 0.88), track * vec3(1.06, 1.0, 0.92), smoothstep(0.3, 0.75, clod + (broken - 0.5) * 0.6));
+        clay = mix(clay, track * vec3(1.25, 1.16, 1.02), street.a * 0.6);
+        clay = mix(clay, vec3(0.30, 0.23, 0.12) * (0.5 + clod), street.b * 0.55);
+        clay *= (1.0 - 0.42 * low) * (1.0 + 0.35 * high) * (1.0 - 0.6 * damp);
+        land = mix(land, clay, inTown);
+        land = mix(land, mix(land * 0.7, vec3(0.016, 0.014, 0.011), depth), water);
         // North of the border the earth is burnt.
         float burnt = smoothstep(${(CURSED_Z + 26).toFixed(1)}, ${(CURSED_Z - 18).toFixed(1)}, vGround.y + (broken - 0.5) * 22.0);
         land = mix(land, vec3(dot(land, vec3(0.3, 0.6, 0.1))) * vec3(0.5, 0.36, 0.34), burnt);
-        diffuseColor.rgb = land;`);
+        diffuseColor.rgb = land;`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        normal = normalize(normal + (viewMatrix * vec4(-slope.x, 0.0, -slope.y, 0.0)).xyz * 4.2 * (1.0 - water));`)
+      // Standing water gives back the sky, more of it the lower one looks.
+      .replace('#include <opaque_fragment>', `
+        vec3 eyeward = normalize(vViewPosition);
+        float glance = pow(1.0 - clamp(dot(eyeward, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.0, 1.0), 2.0);
+        float cloud = texture2D(map, vGround.yx / 11.0 + eyeward.xy * 0.12).g * 2.4;
+        outgoingLight += uSky * water * (0.25 + 0.75 * depth) * (0.16 + 0.75 * glance) * (0.35 + 1.1 * cloud * cloud);
+        #include <opaque_fragment>`);
   };
   for (let cz = 0; cz < CHUNKS; cz++) for (let cx = 0; cx < CHUNKS; cx++) {
     const x0 = -HALF + cx * seg * d, z0 = -HALF + cz * seg * d, at = (i, j) => surface.sample(cx * seg + i, cz * seg + j);

@@ -380,6 +380,13 @@ export class Realm {
     if (!f || f.act === ACT.dead || f.hidden) return false;
     const power = hitPower(player.build, hit);
     if (!power) return false;
+    if (hit.parry) {
+      // Only a strike that is under way can be turned aside, and only once.
+      if (f.act < ACT.strike || this.now < (f.turned ?? 0)) return false;
+      f.turned = this.now + 0.5;
+      // Anybody of common size loses his footing; the big ones only feel it.
+      power.poise = f.mind ? power.poise : f.k.tough ? power.poise * 2.2 : f.poise + 1;
+    }
     this.how = { h: hit.by, v: hit.by === 'blade' && hit.charge != null };
     this.part = part;
     power.dmg *= 1 + 0.8 * clamp(hit.ride ?? 0, 0, 1);

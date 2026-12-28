@@ -152,6 +152,7 @@ function cleanHit(h, build, perks) {
   return hit;
 }
 function plainHit(h) {
+  if (h?.by === 'blade' && h.parry) return { by: 'blade', parry: true, step: 0, charge: null, back: false, ride: 0, skill: false };
   if (h?.by === 'blade') return { by: 'blade', step: clamp(h.step | 0, 0, 3), charge: h.charge == null ? null : unit(h.charge), back: !!h.back, ride: unit(h.ride), skill: !!h.skill };
   if (h?.by === 'gun') return { by: 'gun', hot: h.hot ? 1 : 0, aimed: !!h.aimed, drawn: !!h.drawn, far: unit(h.far), pierced: !!h.pierced, skill: !!h.skill };
   return null;
@@ -289,7 +290,7 @@ wss.on('connection', (ws, req) => {
     } else if (m.t === 'knell' && Math.hypot(p.s[0] - BELL.x, p.s[1] - BELL.z) < BELL.reach + 2) {
       const heard = wild.call();
       broadcast({ t: 'do', id: p.id, d: ['knell'], n: Date.now() }, p);
-      if (!heard) send(ws, { t: 'note', text: wild.boss ? 'Он уже идёт.' : 'Холм молчит. Он ещё не встал.' });
+      if (!heard) send(ws, { t: 'note', text: wild.boss ? 'Он уже здесь.' : `Холм молчит. Палач встанет через ${wild.bossIn} с.` });
     } else if (debug && m.t === 'debug' && Date.now() >= nextDebug) {
       nextDebug = Date.now() + 300;
       if (m.action === 'coins' && loot.drops.size < 180) scatter(loot, loot.at(p), 8, 1.6);

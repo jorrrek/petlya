@@ -5,6 +5,7 @@ export const shared = {
   focus: { value: new THREE.Vector3(0, 0, 1e6) }, // the hero on screen: pixel x, pixel y, view depth
   fadeRadius: { value: 200 }, // pixels
   rim: { value: new THREE.Color(0x3a4048) },
+  sky: { value: new THREE.Color(0x6d6f70) }, // what still water gives back
   time: { value: 0 },
 };
 

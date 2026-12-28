@@ -1,28 +1,31 @@
-// What lies and grows at the hero's feet: a thick carpet of dead grass, weeds, fallen leaves, twigs and pebbles, and what the wind carries above it.
+// What lies and grows at the hero's feet: a thick carpet of dead grass, meadow clumps, weeds, dry brush, fallen leaves, twigs and pebbles.
 // Every layer is one draw call. Its pieces belong to the ground, yet only those around the hero exist: the shader folds an endless
 // pattern into one square that travels with him, so nothing is computed here but the position of that square.
 import * as THREE from 'three';
 import { BUILDINGS, CURSED_Z, HALF, PLACES, PROPS, TREES, noise, rng, roadDistance, smooth } from '../../shared/world.js';
+import { WEEDS } from '../../shared/street.js';
 import { shared } from './look.js';
 
-const SIZE = 52, MASK = 512, WIND = '0.86, 0.5';
+const SIZE = 52, MASK = 1024, WIND = '0.86, 0.5';
 
 /** Where things grow and gather. r: grass, g: leaves, b: twigs and stones, a: burnt earth of the north. */
 function bake() {
-  const data = new Uint8Array(MASK * MASK * 4), step = (HALF * 2) / MASK, under = new Float32Array(MASK * MASK);
-  for (const t of PROPS) {
-    if (!TREES.includes(t.kind)) continue;
-    const i = (t.x + HALF) / step, j = (t.z + HALF) / step, r = 6.5 / step;
-    for (let v = Math.max(0, Math.floor(j - r)); v <= Math.min(MASK - 1, j + r); v++) for (let u = Math.max(0, Math.floor(i - r)); u <= Math.min(MASK - 1, i + r); u++) under[v * MASK + u] = Math.max(under[v * MASK + u], 1 - Math.hypot(u - i, v - j) / r);
-  }
+  const data = new Uint8Array(MASK * MASK * 4), step = (HALF * 2) / MASK, under = new Float32Array(MASK * MASK), wall = new Float32Array(MASK * MASK);
+  const spread = (into, x, z, far, most) => {
+    const i = (x + HALF) / step - 0.5, j = (z + HALF) / step - 0.5, r = far / step;
+    for (let v = Math.max(0, Math.ceil(j - r)); v <= Math.min(MASK - 1, j + r); v++) for (let u = Math.max(0, Math.ceil(i - r)); u <= Math.min(MASK - 1, i + r); u++) into[v * MASK + u] = Math.max(into[v * MASK + u], most * (1 - Math.hypot(u - i, v - j) / r));
+  };
+  for (const t of PROPS) if (TREES.includes(t.kind)) spread(under, t.x, t.z, 6.5, 1);
+  for (const w of WEEDS) spread(wall, w.x, w.z, w.r * 1.5, 1.5);
   for (let j = 0, k = 0; j < MASK; j++) for (let i = 0; i < MASK; i++, k += 4) {
     const x = (i + 0.5) * step - HALF, z = (j + 0.5) * step - HALF, tree = under[k / 4];
     const off = smooth(1.6, 5, roadDistance(x, z)), town = 1 - smooth(20, 40, Math.hypot(x - PLACES.town.x, (z - PLACES.town.z) * 0.8)), burnt = 1 - smooth(CURSED_Z - 14, CURSED_Z + 20, z);
     const indoors = BUILDINGS.some((b) => { const c = Math.cos(b.rot), s = Math.sin(b.rot), dx = x - b.x, dz = z - b.z; return Math.abs(dx * c - dz * s) < b.w / 2 + 0.4 && Math.abs(dx * s + dz * c) < b.d / 2 + 0.4; });
     const patch = smooth(0.22, 0.66, noise(x / 13 + 3, z / 13 + 8)), drift = smooth(0.42, 0.8, noise(x / 9 - 14, z / 9 + 21));
     const clear = indoors ? 0 : 255;
-    data[k] = clear * off * (1 - town * 0.88) * (0.2 + 0.8 * patch) * (1 - burnt * 0.62);
-    data[k + 1] = clear * Math.min(1, (0.1 + drift * 0.55 + tree * 0.9) * (0.45 + 0.55 * off) * (1 - burnt * 0.7));
+    data[k] = clear * Math.max(wall[k / 4], off * (1 - town * 0.97) * (0.4 + 0.6 * patch)) * (1 - burnt * 0.62);
+    // Nothing sheds leaves in the town: only what the wind has driven against a wall.
+    data[k + 1] = clear * Math.min(1, (0.08 + drift * 0.5 + tree * 0.9) * (1 - town * 0.85) * (0.45 + 0.55 * off) * (1 - burnt * 0.7) + wall[k / 4] * 0.4);
     data[k + 2] = clear * Math.min(1, 0.32 + tree * 0.6 + (1 - off) * 0.3 + burnt * 0.3);
     data[k + 3] = 255 * burnt;
   }
@@ -56,6 +59,19 @@ function tuft(r, { blades, tall, lean, spread, w, head = 0 }) {
   }
   return flat(verts, tips);
 }
+/** A dry bush: crooked stems that fork, and a few leaves that would not fall. */
+function brush(r) {
+  const verts = [], tips = [];
+  const stick = (x, y, z, a, up, long, w, depth) => {
+    const c = Math.cos(a), s = Math.sin(a), tx = x + c * long * (1 - up), ty = y + long * up, tz = z + s * long * (1 - up), t = Math.min(1, ty / 0.8);
+    verts.push(x - s * w, y, z + c * w, x + s * w, y, z - c * w, tx, ty, tz);
+    tips.push(t * 0.5, t * 0.5, t);
+    if (depth) for (let i = 0; i < 2; i++) stick(x + (tx - x) * (0.55 + i * 0.35), y + (ty - y) * (0.55 + i * 0.35), z + (tz - z) * (0.55 + i * 0.35), a + (i ? -1 : 1) * (0.5 + r() * 0.7), up * (0.7 + r() * 0.4), long * 0.6, w * 0.7, depth - 1);
+    else if (r() < 0.5) { verts.push(tx, ty, tz, tx + 0.05, ty + 0.03, tz + 0.03, tx - 0.01, ty + 0.05, tz - 0.04); tips.push(1, 1, 1); }
+  };
+  for (let i = 0; i < 6; i++) stick(0, 0, 0, i * 1.05 + r() * 0.6, 0.55 + r() * 0.3, 0.45 + r() * 0.25, 0.014, 2);
+  return flat(verts, tips);
+}
 /** A leaf folded along its vein. */
 const leaf = () => flat([0, 0, -0.1, -0.052, 0.022, 0, 0, 0, 0.1, 0, 0, -0.1, 0, 0, 0.1, 0.052, 0.03, 0.01], [0.5, 0.75, 1, 0.5, 1, 0.8]);
 const twig = () => flat([0, 0.012, -0.24, 0.014, 0.012, 0.02, -0.014, 0.012, 0.02, 0.014, 0.012, 0.02, 0.05, 0.03, 0.26, -0.014, 0.012, 0.02, 0.01, 0.014, -0.04, 0.15, 0.05, 0.09, -0.004, 0.014, -0.01], [0.6, 0.7, 0.7, 0.7, 1, 0.7, 0.7, 1, 0.7]);
@@ -67,9 +83,11 @@ function pebble() {
 }
 
 const LAYERS = [
-  { name: 'grass', n: [26000, 6500], shape: (r) => tuft(r, { blades: 7, tall: 0.34, lean: 0.22, spread: 0.44, w: 0.014 }), grow: 'soil.r * 1.1', scale: '0.7 + 0.75 * seed.w * (0.5 + soil.r * 0.7)', hues: [0x6f6757, 0x8d7c5d, 0x5c5f50], bends: 1 },
-  { name: 'weed', n: [2000, 480], shape: (r) => tuft(r, { blades: 5, tall: 0.74, lean: 0.3, spread: 0.2, w: 0.011, head: 0.03 }), grow: 'soil.r * soil.r * 1.1', scale: '0.75 + 0.5 * seed.w', hues: [0x5b4c3b, 0x766247, 0x47423a], bends: 1.5 },
-  { name: 'leaf', n: [15000, 4000], shape: leaf, grow: 'soil.g', scale: '0.7 + 0.8 * seed.w', hues: [0x6b4a2e, 0x86673f, 0x4d3c2e, 0x6a3c26, 0x5e5340], light: true },
+  { name: 'grass', n: [38000, 9000], shape: (r) => tuft(r, { blades: 7, tall: 0.34, lean: 0.22, spread: 0.44, w: 0.014 }), grow: 'soil.r * 1.1', scale: '0.7 + 0.75 * seed.w * (0.5 + soil.r * 0.7)', hues: [0x6f6757, 0x8d7c5d, 0x5c5f50], bends: 1 },
+  { name: 'weed', n: [3000, 700], shape: (r) => tuft(r, { blades: 5, tall: 0.74, lean: 0.3, spread: 0.2, w: 0.011, head: 0.03 }), grow: 'soil.r * soil.r * 1.1', scale: '0.75 + 0.5 * seed.w', hues: [0x5b4c3b, 0x766247, 0x47423a], bends: 1.5 },
+  { name: 'meadow', n: [5200, 1200], shape: (r) => tuft(r, { blades: 12, tall: 0.62, lean: 0.34, spread: 0.34, w: 0.013 }), grow: '(soil.r - 0.45) * 1.5', scale: '0.7 + 0.7 * seed.w', hues: [0x8a7a56, 0x9c8a5e, 0x666a4c, 0x75674c], bends: 1.4 },
+  { name: 'brush', n: [520, 150], shape: brush, grow: '(soil.r - 0.3) * 0.9', scale: '0.6 + 0.8 * seed.w', hues: [0x4d4236, 0x5e4c3a, 0x40392f], bends: 0.35 },
+  { name: 'leaf', n: [13000, 3600], shape: leaf, grow: 'soil.g', scale: '0.7 + 0.8 * seed.w', hues: [0x6b4a2e, 0x86673f, 0x4d3c2e, 0x6a3c26, 0x5e5340], light: true },
   { name: 'twig', n: [2400, 600], shape: twig, grow: 'soil.b * 0.8', scale: '0.5 + 1.1 * seed.w', hues: [0x4a4035, 0x5d5244, 0x37322c] },
   { name: 'pebble', n: [2200, 600], shape: pebble, grow: 'soil.b * 0.9', scale: '0.35 + 1.3 * seed.w * seed.w', hues: [0x5d5a55, 0x716c64, 0x4a4845] },
   { name: 'falling', n: [460, 130], shape: leaf, grow: '0.1 + soil.g * 0.9', scale: '0.8 + 0.6 * seed.w', hues: [0x7a4b28, 0x96703f, 0x5a4230], falls: true },
@@ -132,44 +150,10 @@ function material(layer, uniforms, surface) {
   return m;
 }
 
-/** Dust, ash and seeds that never settle. Some drift close to the eye and are only a blur. */
-function haze(n, uniforms, surface) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-  g.setAttribute('seed', new THREE.BufferAttribute(new Float32Array(n * 4).map(Math.random), 4));
-  const points = new THREE.Points(g, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms,
-    vertexShader: `attribute vec4 seed; uniform float uScale; uniform float uCurse; uniform float uNight; varying vec4 vTint; uniform vec3 uAir;
-      const float uStep = ${surface.step.toFixed(6)}; const float uCells = ${surface.cells.toFixed(1)};
-      ${GROUND}
-      void main() {
-        vec2 p = fold(seed.xy + uCarry + vec2(${WIND}) * uTime * (0.008 + 0.014 * seed.w));
-        p += vec2(sin(uTime * 0.7 + seed.z * 40.0), cos(uTime * 0.5 + seed.w * 40.0)) * 0.5;
-        // Over burnt earth ash comes down; elsewhere dust hangs and slowly rises.
-        float level = fract(seed.z + uTime * mix(0.012, -0.05, uCurse) * (0.5 + seed.w));
-        vec4 v = modelViewMatrix * vec4(p.x, high(p) + 0.1 + level * 8.0, p.y, 1.0);
-        gl_Position = projectionMatrix * v;
-        float ember = step(0.86, seed.w) * uCurse, wide = step(0.93, fract(seed.w * 7.0));
-        gl_PointSize = min(46.0, (0.055 + 0.06 * fract(seed.w * 11.0) + wide * 0.16) * uScale / -v.z);
-        vec3 dust = uAir * 1.9 + 0.05;
-        vTint = vec4(mix(dust, vec3(1.0, 0.32, 0.1), ember), (0.5 - wide * 0.36) * sin(level * 3.14159) * (1.0 - uNight * 0.45) + ember * 0.35);
-      }`,
-    fragmentShader: `varying vec4 vTint;
-      void main() { float a = vTint.a * (1.0 - smoothstep(0.3, 1.0, length(gl_PointCoord - 0.5) * 2.0)); if (a < 0.01) discard; gl_FragColor = vec4(vTint.rgb, a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  }));
-  points.frustumCulled = false;
-  points.renderOrder = 6;
-  return points;
-}
-
 export function buildLitter({ surface, feet, phone }) {
   const high = new THREE.DataTexture(surface.h, surface.row, surface.row, THREE.RedFormat, THREE.FloatType), group = new THREE.Group(), r = rng(431);
   high.needsUpdate = true;
   const uniforms = { uHigh: { value: high }, uMask: { value: bake() }, uMid: { value: new THREE.Vector2() }, uCarry: { value: new THREE.Vector2() }, uFeet: { value: feet }, uTime: shared.time };
-  const sky = { ...uniforms, uScale: { value: 1 }, uCurse: { value: 0 }, uNight: { value: 0 }, uAir: { value: new THREE.Color() } };
   for (const layer of LAYERS) {
     const n = layer.n[phone ? 1 : 0], g = layer.shape(r), seeds = new Float32Array(n * 4);
     for (let i = 0; i < seeds.length; i++) seeds[i] = r();
@@ -181,19 +165,14 @@ export function buildLitter({ surface, feet, phone }) {
     mesh.name = layer.name;
     group.add(mesh);
   }
-  group.add(haze(phone ? 240 : 900, sky, surface));
   return {
     group,
-    /** focus: where the hero stands; scale: pixels in a metre at a distance of one metre. */
-    update(focus, air, scale) {
-      // What hangs in the air is drawn along with the runner. Left to itself it would flash past at a gallop and seem to vanish.
+    /** focus: where the hero stands. */
+    update(focus) {
+      // Leaves in the air are drawn along with the runner. Left to itself it would flash past at a gallop and seem to vanish.
       const { x, y } = uniforms.uMid.value, dx = focus.x - x, dz = focus.z - 5 - y, carry = uniforms.uCarry.value;
       if (Math.hypot(dx, dz) < 6) carry.set((carry.x + (dx * 0.78) / SIZE) % 1, (carry.y + (dz * 0.78) / SIZE) % 1);
       uniforms.uMid.value.set(focus.x, focus.z - 5); // the camera sees more of what lies ahead
-      sky.uScale.value = scale;
-      sky.uCurse.value = air.curse;
-      sky.uNight.value = air.night;
-      sky.uAir.value.copy(air.scene.fog.color);
     },
   };
 }

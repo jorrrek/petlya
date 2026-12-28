@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACT } from '../shared/foes.js';
+import { HILL } from '../shared/hangman.js';
 import { Realm } from '../shared/realm.js';
 import { PLACES, rng } from '../shared/world.js';
 import { Wild } from './wild.js';
@@ -120,4 +121,46 @@ test('passing enemies stay outside the town buffer', () => {
   Object.assign(p, { x: PLACES.town.x + 91, z: PLACES.town.z });
   advance(6);
   for (const f of realm.foes.values()) assert.ok(gap(f, PLACES.town) >= 75, 'town distance ' + gap(f, PLACES.town));
+});
+
+test('the Hangman stands on the hill by day and rises again three minutes after his death', () => {
+  const { realm, wild, p, advance } = setup();
+  wild.spots = [];
+  Object.assign(p, { x: HILL.x - 70, z: HILL.z });
+  advance(1);
+  const first = wild.boss;
+  assert.ok(first, 'there at noon');
+  realm.die(first, 0, 0, null);
+  advance(1);
+  assert.equal(wild.boss, null);
+  assert.equal(wild.call(), false, 'the bell cannot hurry him');
+  assert.ok(wild.bossIn > 170 && wild.bossIn <= 180);
+  advance(181);
+  assert.ok(wild.boss && wild.boss !== first && wild.boss.act !== ACT.dead);
+  assert.equal(wild.boss.hp, first.max);
+});
+
+test('the wounded Hangman walks home and keeps his broken arm after ten minutes alone', () => {
+  const { realm, wild, p, advance } = setup();
+  wild.spots = [];
+  Object.assign(p, { x: HILL.x - 70, z: HILL.z });
+  advance(1);
+  const boss = wild.boss;
+  p.x = HILL.x - 10;
+  realm.step(0.05);
+  assert.ok(boss.mind.ready);
+  boss.x += 12;
+  boss.hp -= boss.mind.wound('arm', 100, 200, p);
+  const { hp } = boss;
+  assert.ok(hp < boss.max && boss.mind.broken.arm);
+  p.x = HILL.x - 200;
+  for (let i = 0; i < 600 * 20; i++) {
+    realm.step(0.05);
+    wild.step(0.05, realm.now);
+  }
+  assert.equal(wild.boss, boss);
+  assert.equal(realm.foes.get(boss.id), boss);
+  assert.equal(boss.hp, hp);
+  assert.deepEqual(boss.mind.broken, { arm: true });
+  assert.ok(gap(boss, HILL) < 2);
 });

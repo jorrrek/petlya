@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLADES, GUNS, HEAL, hitPower } from './arsenal.js';
-import { newFighter, stepFighter, takeBlow, ceiling } from './fighter.js';
+import { dress, newFighter, stepFighter, takeBlow, ceiling } from './fighter.js';
 import { newFoot, FOOT } from './move.js';
 import { collide, rng } from './world.js';
 
@@ -11,8 +11,6 @@ const body = id => ({ id, x: 125, z: -84, face: Math.PI, r: 0.4 });
 
 function hero(type = 'sabre', count = 0) {
   const f = newFighter(build(type)), me = newFoot(125,-85);
-  f.drum = [];
-  f.quiet = -99;
   const targets = Array.from({ length: count }, (_,i) => body(i));
   const events = [], by = name => events.filter(e => e.name === name);
   const emit = (name, data) => events.push({ name, ...data });
@@ -90,12 +88,23 @@ for (const [type, w] of Object.entries(BLADES)) {
     assert.equal(by('hit').length, 9);
     assert.equal(new Set(by('hit').map(e => e.foe.id)).size, 9);
     assert.deepEqual(f.drum, Array(3).fill('hot'));
-    f.drum.push('cold','cold');
+    f.drum.push('hot','hot');
     run(95, tap);
     assert.equal(f.drum.length, GUNS.revolver.room);
-    assert.deepEqual(f.drum, Array(GUNS.revolver.room).fill('hot'), 'cold ones give way');
+    assert.deepEqual(f.drum, Array(GUNS.revolver.room).fill('hot'));
   });
 }
+
+test('changing guns keeps only the rounds that fit', () => {
+  const f = newFighter(build('sabre'));
+  dress(f, build('sabre', 'pistols'));
+  assert.deepEqual(f.drum, []);
+  f.drum.push('hot', 'hot', 'hot');
+  dress(f, build('sabre', 'sawnoff'));
+  assert.equal(f.drum.length, 2);
+  dress(f, build('sabre'));
+  assert.equal(f.drum.length, 2);
+});
 
 test('knife loads on the second separate hit', () => {
   const { f, run } = hero('knife',1);
@@ -133,7 +142,7 @@ for (const [act, frames, input] of [
 ]) test('roll cancels ' + act, () => {
   const { run, me, f } = hero();
   if (act === 'heal') { f.hp = 30; f.calm = 0; }
-  if (['raise','aim','shot'].includes(act)) { f.hand = 'gun'; f.drum.push('cold'); }
+  if (['raise','aim','shot'].includes(act)) { f.hand = 'gun'; f.drum.push('hot'); }
   run(frames,input);
   assert.equal(f.act, ['wind','recovery'].includes(act) ? 'swing' : act);
   run(1,roll);
@@ -164,7 +173,7 @@ test('early dodge refunds breath and sharpens only the next shot', () => {
   for (const frames of [8,9]) {
     const { run, f, blow, by } = hero();
     f.hand = 'gun';
-    f.drum.push('cold','cold');
+    f.drum.push('hot','hot');
     run(1+frames,roll);
     assert.equal(blow(),'dodged');
     assert.equal(f.breath === 2, frames === 8);
